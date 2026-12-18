@@ -66,6 +66,7 @@ export function makePanels({state,onStart,onLook,onClose,onSave,onNext,onQuit,on
   function shop(){
     const cat=categories[category];
     return `
+    ${category==='furniture'?'<p>购买家具或扩建后回到小院，进屋按 H 打开装修界面，可切换风格、摆放或收纳已买家具。</p>':''}
     <div class="product-grid">${items.filter(i=>cat.includes(i.type)).map(item=>{
       const id=item.id,available=canBuyDeliveryItem(d,id),afford=state.coins>=item.price;
       const count=d.stock.find(s=>s.itemId===id).remaining;
@@ -101,7 +102,7 @@ export function makePanels({state,onStart,onLook,onClose,onSave,onNext,onQuit,on
       ${button('查看收集清单','collection')}
     </div><div class="track collection-track"><i style="width:${progress.completed/progress.total*100}%"></i></div><div class="stock">${stock.map(([name,n])=>`<article>${name}<b>× ${n}</b></article>`).join('')}</div>
       <p>坐骑　${d.pegasus?'白羽飞马':'借用栗色飞马'}　 ·　轻羽训练 ${d.courierLevel}/3　 ·　穿着 ${gear[d.outfit]}</p>
-      <p>小屋扩建　${d.houseLevel}/3　 ·　${names.join('、')||'还没有添置新家具'}</p>
+      <p>小屋扩建　${d.houseLevel}/3　 ·　${names.join('、')||'还没有添置新家具'}</p><p>回家进屋按 H 装修；到风铃街市的橡木家具店购买家具及扩建。</p>
       <p>航线　${d.routes.map(id=>routes[id].name).join('、')}</p><div class="foot"><span>累计送达 ${d.delivered} 单　连续成功 ${d.streak} 单</span>${button('群岛航图','map')}</div>`;
   }
   function collection(){

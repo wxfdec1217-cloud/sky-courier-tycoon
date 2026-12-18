@@ -52,8 +52,11 @@ export function makeIslandRoom({courier=false}={}){
   box(room,[1.59,.16,.55],[-1.95,.67,-1.54],'#e8c894');
   box(room,[1.8,.89,.175],[-1.95,.53,-2.02],'#8b5d40');
   for(const x of [-2.67,-1.24])for(const z of [-1.73,.28])box(room,[.16,.28,.16],[x,.14,z],'#754a37');
-  box(room,[2.36,.035,1.63],[.18,.02,.73],'#85574e');
-  box(room,[2.13,.02,1.34],[.18,.045,.73],'#b37d5b');
+  // The original mat can be covered or stored when a purchased carpet is laid.
+  const starterRug=new THREE.Group();
+  room.add(starterRug);
+  box(starterRug,[2.36,.035,1.63],[.18,.02,.73],'#85574e');
+  box(starterRug,[2.13,.02,1.34],[.18,.045,.73],'#b37d5b');
   box(room,[1.3,.88,.73],[1.85,.45,-1.95],'#82563f');
   box(room,[1.42,.12,.86],[1.85,.94,-1.95],'#ac7953');
   cylinder(room,.09,.15,.31,[1.55,1.12,-1.95],'#deb07a');
@@ -70,7 +73,7 @@ export function makeIslandRoom({courier=false}={}){
   const furniture=[{x:-1.95,z:-.7,w:.90,d:1.34},{x:1.85,z:-1.95,w:.71,d:.44},bookshelf];
   const points={door:{x:0,z:2.56,y:1.52},bed:{x:-1.02,z:-.7,y:1.12},desk:{x:1.85,z:-1.38,y:1.24}};
   return {
-    scene:room, points, shell:{left,right,back,front,roof},
+    scene:room, points, starterRug, furniture, shell:{left,right,back,front,roof},
     canWalk(x,z){
       return x>=-2.79&&x<=2.79+right.position.x&&Math.abs(z)<=2.43&&!furniture.some(item=>hitsObstacle(x,z,item,.22));
     },

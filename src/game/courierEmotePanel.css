@@ -1,0 +1,38 @@
+dialog.courier-emote-panel{
+  width:min(450px,94vw);max-height:calc(100dvh - 32px);overflow:auto;
+  padding:22px;border:1px solid #bd9155;background:#fff4d9;
+  box-shadow:0 24px 68px #193d3a59;border-radius:18px;
+}
+.courier-emote-panel::backdrop{background:#24383733;backdrop-filter:blur(3px)}
+.emote-heading{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.emote-heading h2{margin:2px 0 0;color:#2a5b4d;font-size:28px}
+.emote-kicker{font-size:12px;letter-spacing:.12em;color:#9c6b37;font-weight:600}
+button.emote-x{
+  flex:0 0 32px;width:32px;height:32px;padding:0;border-radius:50%;
+  font-size:19px;font-weight:400;background:#fae9c7;color:#866037;
+}
+.emote-intro{color:#775b37;font-size:13px;line-height:1.6;margin:12px 0 16px!important}
+.emote-choices{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+button.emote-choice{
+  display:flex;align-items:center;justify-content:flex-start;gap:9px;
+  min-width:0;min-height:72px;padding:9px;text-align:left;
+  border:1px solid #d5b579;background:#fffbee;box-shadow:none;border-radius:10px;
+}
+button.emote-choice:last-child{grid-column:1/-1}
+button.emote-choice:hover,button.emote-choice:focus-visible{
+  border-color:#367a66;background:#eaf1dd;outline:none;
+  box-shadow:0 0 0 2px #3e8a6e45;
+}
+.emote-symbol{
+  display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;
+  border:1px solid #cdab71;border-radius:50%;background:#f0e1bb;
+  color:#477e65;font-size:19px;
+}
+.emote-choice strong{display:block;color:#355e4b;font-size:14px;line-height:1.45}
+.emote-choice small{display:block;margin-top:3px;color:#80633e;font-size:11px;line-height:1.45}
+#emote-cancel{width:100%;font-size:13px;padding:9px;margin-top:13px;background:#f5e6c6;color:#78522a;box-shadow:none}
+@media(max-width:440px){
+  dialog.courier-emote-panel{padding:17px}
+  .emote-choices{grid-template-columns:1fr}
+  button.emote-choice{min-height:57px}
+}

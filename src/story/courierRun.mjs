@@ -1,6 +1,7 @@
 // Metres along a route and seconds. The Three.js view never awards coins.
 import {freshDelivery,loadDelivery,beginDelivery,settleDelivery,finishDeliveryDay} from './delivery.mjs';
 import {takeOff,openIsland} from './skyRoutes.mjs';
+import {normalizeDecor} from './courierDecor.mjs';
 
 export const COURIER_SAVE='mist-town-courier-3d-v1';
 export function normalizeCourierName(value){
@@ -20,7 +21,7 @@ export function loadCourier(raw){
   const landscape=valid&&[1,2].includes(raw.landscape)?raw.landscape:0;
   const scenery=['sun','bloom','snow'].slice(0,landscape+1).includes(raw?.scenery)?raw.scenery:'sun';
   const place=valid&&openIsland({delivery},raw.place)?raw.place:'home';
-  return {version:1,delivery,look,name:valid?normalizeCourierName(raw.name):'',created:valid&&raw.created===true,landscape,scenery,place,
+  return {version:1,delivery,look,decor:normalizeDecor(valid?raw.decor:null,delivery.furniture,delivery.houseLevel),name:valid?normalizeCourierName(raw.name):'',created:valid&&raw.created===true,landscape,scenery,place,
     journeys:valid&&Number.isSafeInteger(raw.journeys)?raw.journeys:0,
     coins:valid&&Number.isSafeInteger(raw.coins)&&raw.coins>=0?raw.coins:8};
 }

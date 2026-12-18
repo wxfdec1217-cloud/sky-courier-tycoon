@@ -36,7 +36,29 @@ export function traveller(companion=false,look={}) {
 }
 
 const brass='#ebb861',pearl='#fff1ca',leather='#613843',iron='#273044';
-const surface=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.68});
+const surface=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.73});
+const warmLight=new THREE.Color('#ffe2b2'), blushColor=new THREE.Color('#e98c7d');
+const hairLight=new THREE.Color('#eac09b'), irisLight=new THREE.Color('#ffdda0');
+function skinShade(color,x,y,z){
+  color.multiplyScalar(.95+.05*Math.max(0,y+.2));
+  color.lerp(warmLight,.045*Math.max(0,y+.2));
+  const cheek=Math.exp(-((Math.abs(x)-.54)**2/.034+(y+.22)**2/.036));
+  color.lerp(blushColor,cheek*Math.max(0,z)*.31);
+}
+function hairShade(color,x,y,z){
+  const sheen=Math.exp(-((x+.25)**2/.17+(y-.28)**2/.42));
+  color.multiplyScalar(.92+.08*Math.max(0,y));
+  color.lerp(hairLight,sheen*.12*Math.min(1,.65+Math.abs(z)));
+}
+function irisShade(color,x,y,z){
+  color.multiplyScalar(.86+.14*(1-y)*.5);
+  color.lerp(irisLight,.13*Math.max(0,-y)*Math.max(0,z));
+}
+function clothShade(color,x,y,z){
+  const fold=.91+.09*Math.cos(Math.atan2(x,z)*12);
+  color.multiplyScalar(fold);
+  color.lerp(warmLight,.024*Math.max(0,y));
+}
 // Bake every unarticulated piece attached to a joint into one indexed mesh.
 // A preview can safely dispose its own geometry and material.
 function batch(root){
@@ -45,9 +67,14 @@ function batch(root){
     mesh.updateMatrix();
     const geo=mesh.geometry;
     geo.deleteAttribute('uv');
+    const positions=geo.attributes.position;
+    const colors=new Float32Array(positions.count*3), color=new THREE.Color();
+    for(let i=0;i<positions.count;i++){
+      color.copy(mesh.material.color);
+      mesh.userData.tint?.(color,positions.getX(i),positions.getY(i),positions.getZ(i));
+      color.toArray(colors,3*i);
+    }
     geo.applyMatrix4(mesh.matrix);
-    const colors=new Float32Array(geo.attributes.position.count*3);
-    for(let i=0;i<colors.length;i+=3)mesh.material.color.toArray(colors,i);
     geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
     parts.push(geo);
     mesh.removeFromParent();
@@ -80,6 +107,11 @@ function tailor(look,role) {
     const n=Math.max(w,h,d)>.17?16:10;
     const mesh=add(root,new THREE.SphereGeometry(1,n,n===16?11:7),color,x,y,z);
     mesh.scale.set(w,h,d);mesh.rotation.z=tilt;
+    return mesh;
+  }
+  function hairOval(...args){
+    const mesh=oval(...args);
+    mesh.userData.tint=hairShade;
     return mesh;
   }
   function block(root,color,x,y,z,w,h,d,tilt=0){
@@ -119,7 +151,7 @@ function tailor(look,role) {
   }
   if(!costume){
     turned(body,shade,[[.01,.21],[.327,.21],[.33,.255],[.205,.61],[.19,.82],[.01,.84]],.87,.035);
-    turned(body,coat,[[.34,.255],[.345,.29],[.31,.36],[.219,.57],[.235,.78],[.08,.835]],.89,.038);
+    turned(body,coat,[[.34,.255],[.345,.29],[.31,.36],[.219,.57],[.235,.78],[.08,.835]],.89,.038).userData.tint=clothShade;
     turned(body,brass,[[.343,.26],[.343,.277]],.9,.038);
     turned(body,pearl,[[.344,.285],[.342,.302]],.897,.038);
     turned(body,leather,[[.267,.488],[.236,.568]],.9,.013);
@@ -129,9 +161,18 @@ function tailor(look,role) {
       oval(body,coat,side*.132,.825,.22,.142,.066,.064,side*.38);
       oval(body,pearl,side*.148,.78,.208,.135,.027,.043,side*.29);
       for(let i=0;i<4;i++)oval(body,brass,side*(.05+i*.052),.75-.015*i,.224-i*.016,.014,.014,.014);
+      // Fine embroidered lower pockets follow the curve of the jacket.
+      cord(body,brass,[[side*.115,.397,.245],[side*.17,.412,.215],[side*.218,.426,.175]],.007);
     }
     for(let i=0;i<3;i++)oval(body,brass,0,.57+.06*i,.221,.019,.019,.013);
     jewel(body,0,.78,.256);
+    if(!noble&&!elder&&!sea&&!librarian&&!guard&&!apron){
+      // The little enamel envelope marks the postal uniforms.
+      block(body,leather,.148,.642,.208,.081,.057,.012,-.1);
+      block(body,brass,.148,.642,.22,.069,.045,.012,-.1);
+      block(body,pearl,.148,.642,.231,.057,.034,.011,-.1);
+      cord(body,leather,[[.12,.657,.24],[.149,.636,.243],[.177,.653,.24]],.0035);
+    }
     // Scalloped half cape and embroidered compass rose.
     oval(body,shade,0,.585,-.192,.341,.299,.137);
     for(let i=-2;i<=2;i++)oval(body,coat,i*.107,.582+Math.abs(i)*.027,-.297+i*i*.019,.113,.268-Math.abs(i)*.018,.062,i*.14);
@@ -149,6 +190,9 @@ function tailor(look,role) {
   skull.add(head,mouth.parent);
   skull.scale.x=face===1?.883:face===2?.981:1;
   head.material=material(skin);
+  head.geometry.dispose();
+  head.geometry=new THREE.SphereGeometry(1,32,24);
+  head.userData.tint=guard?undefined:skinShade;
   if(face===2){
     const pos=head.geometry.attributes.position;
     for(let i=0;i<pos.count;i++){
@@ -157,21 +201,29 @@ function tailor(look,role) {
     }
     head.geometry.computeVertexNormals();
   }
-  mouth.position.z=-.001;
+  mouth.position.z=.005;
   mouth.material=material('#87423a');
+  mouth.geometry.dispose();
+  mouth.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-.032,.006,0),new THREE.Vector3(-.017,-.004,.002),
+    new THREE.Vector3(0,-.006,.004),new THREE.Vector3(.017,-.004,.002),new THREE.Vector3(.032,.006,0),
+  ]),12,.006,6,false);
+  if(!guard){
+    oval(skull,skin,0,1.111,.376,.025,.022,.017).userData.tint=skinShade;
+    oval(skull,new THREE.Color(skin).lerp(warmLight,.32).getHex(),0,1.122,.39,.013,.008,.004);
+  }
   if(guard)mouth.visible=false;
   for(const side of [-1,1]){
-    oval(skull,locks,side*.36,style===2?1.24:1.15,-.005,.102,style===2?.243:.326,.237,side*.07);
+    hairOval(skull,locks,side*.36,style===2?1.24:1.15,-.005,.102,style===2?.243:.326,.237,side*.07);
     oval(skull,skin,side*.392,1.09,.117,.056,.084,.06);
     if(!guard){
-      oval(skull,'#e99682',side*.222,1.07,.309,.068,.024,.012,side*.05).rotation.y=.53*side;
+      oval(skull,new THREE.Color(skin).lerp(blushColor,.4).getHex(),side*.406,1.09,.16,.031,.048,.027);
       oval(skull,brass,side*.41,1.017,.155,.022,.039,.024);
     }
     const rise=noble||eyeShape===2?.041:0;
     cord(skull,hair,[[side*.084,1.265,.36],[side*.159,1.289,.343],[side*.23,1.27+rise,.30]],.012);
-    oval(skull,hair,side*.171,eyeShape===1?1.233:1.215,.363,.076,.018,.016,side*(eyeShape===2?.36:.13));
-    oval(skull,locks,side*.353,1.23,.21,.058,style===2?.122:.202,.066,side*.11);
-    oval(skull,hair,side*.39,1.127,.155,.047,style===2?.098:.181,.053,side*.09);
+    hairOval(skull,locks,side*.353,1.23,.21,.058,style===2?.122:.202,.066,side*.11);
+    hairOval(skull,hair,side*.39,1.127,.155,.047,style===2?.098:.181,.053,side*.09);
   }
   // Independent blink pivots keep the chosen eye profile during walking.
   eyes.forEach((iris,i)=>{
@@ -180,32 +232,44 @@ function tailor(look,role) {
     iris.parent.add(pivot);pivot.position.copy(iris.position);pivot.scale.y=.085;
     pivot.rotation.z=eyeShape===2?sign*.32:0;
     pivot.add(iris);iris.position.set(0,0,0);
-    iris.scale.y=eyeShape===1?1.09:eyeShape===2?.73:1;
-    iris.scale.x=eyeShape===1?.081:eyeShape===2?.078:.065;
+    const eyeHeight=eyeShape===1?1.09:eyeShape===2?.73:1;
+    const eyeWidth=eyeShape===1?.081:eyeShape===2?.078:.065;
+    iris.scale.y=eyeHeight*.87;
+    iris.scale.x=eyeWidth*.80;
+    iris.position.z=.014;
     iris.material=material(eye);
-    iris.children[0].removeFromParent();
-    oval(pivot,guard?'#d9ffff':'#21172a',0,.09,.009,.039,iris.scale.y*.735,.021);
-    oval(pivot,'#fff7e6',-.018,.30,.03,.016,.172,.009);
-    oval(pivot,'#fff5dc',.026,-.31,.026,.008,.087,.005);
+    iris.userData.tint=irisShade;
+    const oldGlint=iris.children[0];oldGlint.removeFromParent();oldGlint.geometry.dispose();
+    if(!guard){
+      oval(pivot,'#59363d',0,.01,-.006,eyeWidth*1.09,eyeHeight*1.025,.018);
+      oval(pivot,'#fff5e8',0,-.02,.000,eyeWidth*1.035,eyeHeight*.93,.019);
+      oval(pivot,hair,sign*eyeWidth*.24,eyeHeight*.86,.015,eyeWidth*.78,.135,.012);
+      oval(pivot,hair,sign*eyeWidth*.88,eyeHeight*.79,.009,.014,.14,.01);
+      oval(pivot,hair,sign*eyeWidth*.69,eyeHeight*1.00,.008,.010,.125,.009);
+    }
+    oval(pivot,guard?'#d9ffff':'#21172a',0,.09,.032,eyeWidth*.46,eyeHeight*.64,.019);
+    oval(pivot,'#fff7e6',-.018,.32,.05,.014,.16,.008);
+    oval(pivot,'#fff5dc',.022,-.31,.045,.008,.088,.006);
     batch(pivot);
     eyes[i]=pivot;
   });
-  oval(skull,hair,0,1.31,-.081,.46,.338,.398);
-  oval(skull,hair,0,style===2||tucked?1.2:1.1,-.269,.395,style===2||tucked?.27:.366,.23);
+  hairOval(skull,hair,0,1.31,-.081,.46,.338,.398);
+  hairOval(skull,hair,0,style===2||tucked?1.2:1.1,-.269,.395,style===2||tucked?.27:.366,.23);
   if(!tucked)for(let i=-4;i<=4;i++){
     const x=i*.086;
     const short=style===2;
-    oval(skull,i%2?locks:hair,x,short?1.24:1.117-.012*Math.cos(i*3),-.449+x*x*1.2,.092,(short?.205:.345)-Math.abs(x)*.17,.072,x*.47);
+    hairOval(skull,i%2?locks:hair,x,short?1.24:1.117-.012*Math.cos(i*3),-.449+x*x*1.2,.092,(short?.205:.345)-Math.abs(x)*.17,.072,x*.47);
   }
   for(let i=-2;i<=2;i++){
     const x=i*.113;
     const sweep=style===0?-.48+.09*i:style===2?.66:-.32*i;
-    oval(skull,i%2?locks:hair,x,1.436+.028*Math.cos(i),.296-x*x*.98,.111,.18,.091,sweep);
+    hairOval(skull,i%2?locks:hair,x,1.436+.028*Math.cos(i),.296-x*x*.98,.111,.18,.091,sweep);
+    hairOval(skull,locks,x+.021,1.437+.028*Math.cos(i),.363-x*x*.98,.042,.136,.025,sweep);
   }
   if(style===1)for(const sign of [-1,1]){
     for(let i=0;i<8;i++){
       const underRim=tucked?Math.max(0,Math.min(1,(i-2)/5)):1;
-      oval(skull,i%2?locks:hair,sign*(.395+.028*Math.sin(i*.8)+.023*(i%2)),1.139-.073*i,.043+i*.019,
+      hairOval(skull,i%2?locks:hair,sign*(.395+.028*Math.sin(i*.8)+.023*(i%2)),1.139-.073*i,.043+i*.019,
         .092-i*.004,.13-i*.006,.092,(i%2?-.52:.52)*sign).position.x*=.8+.2*underRim;
     }
     oval(skull,coat,sign*.398,.68,.191,.085,.035,.095);
@@ -240,7 +304,12 @@ function tailor(look,role) {
       headwear.rotation.z=role==='lin'?.12:-.12;
       turned(headwear,shade,[[.42,-.045],[.487,-.014],[.473,.02],[.4,.066]],.92);
       turned(headwear,brass,[[.488,-.019],[.488,-.004]],.92);
-      turned(headwear,coat,[[.44,.003],[.504,.057],[.497,.103],[.407,.186],[.207,.224],[.002,.232]],.93,.014);
+      turned(headwear,coat,[[.44,.003],[.504,.057],[.497,.103],[.407,.186],[.207,.224],[.002,.232]],.93,.014).userData.tint=clothShade;
+      turned(headwear,brass,[[.503,.067],[.502,.078]],.93,.014);
+      oval(headwear,shade,0,.006,.408,.192,.024,.105);
+      oval(headwear,brass,0,.064,.465,.064,.047,.025);
+      block(headwear,pearl,0,.065,.49,.083,.047,.014);
+      cord(headwear,shade,[[-.041,.086,.501],[0,.059,.503],[.041,.086,.501]],.004);
       oval(headwear,brass,0,.231,0,.041,.023,.041);
       for(let i=0;i<2;i++)oval(headwear,i?brass:pearl,.381+i*.067,.162,.114,.052,.176-i*.035,.021,-.56-i*.24);
       jewel(headwear,.339,.056,.3);
@@ -329,6 +398,7 @@ function tailor(look,role) {
   for(const [index,arm] of arms.entries()){
     const sign=index?1:-1;
     arm.children[0].material=material(coat);
+    arm.children[0].userData.tint=(color,x,y,z)=>color.multiplyScalar(.89+.11*Math.max(0,y));
     arm.children[1].material=material(guard?iron:noble?pearl:skin);
     if(!costume){
       oval(arm,brass,.151*sign,-.221,.017,.129,.032,.135,sign*.23);
@@ -354,6 +424,8 @@ function tailor(look,role) {
   for(const {shin,thigh} of legs){
     turned(shin,leather,[[.086,-.149],[.087,-.026],[.093,-.014],[.092,.009]]);
     turned(shin,brass,[[.094,-.027],[.094,-.009]]);
+    oval(shin,brass,0,-.052,.091,.034,.023,.012);
+    oval(shin,leather,0,-.052,.100,.021,.012,.01);
     batch(shin);batch(thigh);
   }
   if(!costume&&!resident&&!noble&&!apron&&!elder&&!sea&&!librarian&&!guard&&hat===2)jewel(skull,.349,1.32,.251);

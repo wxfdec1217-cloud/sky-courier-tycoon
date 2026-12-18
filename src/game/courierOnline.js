@@ -1,5 +1,6 @@
 import {atlas} from '../story/skyRoutes.mjs';
 import {defaultLook,normalizeCourierName} from '../story/courierRun.mjs';
+import {sanitizeEmote} from './courierEmotes.js';
 import './courierOnline.css';
 
 // State-sync: the room host relays latest player poses at 15 Hz via the
@@ -55,10 +56,12 @@ export function sanitizeNetworkPose(raw){
     yaw:quantize(Math.atan2(Math.sin(v.yaw),Math.cos(v.yaw)))});
   const arrival=raw.space==='air'&&validPoint(raw.arrival)&&typeof raw.arrival.site==='string'&&Object.hasOwn(atlas,raw.arrival.site)?
     {site:raw.arrival.site,...point(raw.arrival)}:null;
+  const emote=raw.space.startsWith('ground:')&&!raw.mounted&&numberIn(raw.speed,0,48)<=.22?
+    sanitizeEmote(raw.emote):null;
   return {space:raw.space,...point(raw),
     mounted:raw.mounted===true,air:quantize(numberIn(typeof raw.air==='boolean'?Number(raw.air):raw.air,0,1,raw.space==='air'?1:0)),
     pitch:quantize(numberIn(raw.pitch,-.8,.8)),lean:quantize(numberIn(raw.lean,-1,1)),
-    speed:quantize(numberIn(raw.speed,0,48)),arrival,
+    speed:quantize(numberIn(raw.speed,0,48)),arrival,emote,
     pegasus:raw.pegasus===true,parcel:raw.parcel===true,look};
 }
 function readProfile(id,raw){
@@ -79,11 +82,8 @@ function wait(ms){
   return new Promise(resolve=>setTimeout(resolve,ms));
 }
 function sdkWork(){
-  // The old Vibe Hub play URL is canonical. A separately hosted official
-  // release with its own known slug must use that exact work scope.
-  const url=globalThis.location;
-  const first=url?.pathname?.split('/').filter(Boolean)[0];
-  return url?.hostname==='apps.gamesvibe.app'&&first==='sky-courier-tycoon'?first:WORK;
+  // The original Vibe Hub play URL remains the authoritative room scope.
+  return WORK;
 }
 let sdkPromise;
 function loadSDK(){

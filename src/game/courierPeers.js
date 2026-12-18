@@ -3,6 +3,7 @@ import {traveller} from './bellTravellers.js';
 import {createCourierRide} from './courierRide.js';
 import {defaultLook,normalizeCourierName} from '../story/courierRun.mjs';
 import {atlas,wrap} from '../story/skyRoutes.mjs';
+import {playCourierEmote,resetCourierEmote,sanitizeEmote} from './courierEmotes.js';
 
 // Room messages contain only a pose and appearance. Never use a message to
 // change collision, the local player's movement, or delivery/coin state.
@@ -41,6 +42,8 @@ export function sanitizeCourierPose(value){
     mounted:value.mounted===true,air:numberIn(value.air,0,1,value.space==='air'?1:0),
     speed:numberIn(value.speed,0,48),pitch:numberIn(value.pitch,-.8,.8),lean:numberIn(value.lean,-1,1),
     pegasus:value.pegasus===true,parcel:value.parcel===true,look:cleanLook(value.look),
+    emote:space.startsWith('ground:')&&value.mounted!==true&&numberIn(value.speed,0,48)<=.22?
+      sanitizeEmote(value.emote):null,
     arrival:space==='air'&&validPoint(arrival)&&Object.hasOwn(atlas,arrival.site)?
       {site:arrival.site,x:arrival.x,y:arrival.y,z:arrival.z,yaw:wrap(arrival.yaw)}:null,
   };
@@ -115,6 +118,23 @@ function disposeBadge(badge){
   badge?.material.dispose();
 }
 
+// Keep the remote animation clock running between packets. A newly selected
+// action or an explicit restart resets it, while a repeated snapshot does not.
+export function advancePeerEmote(previous,next,step){
+  if(!next)return null;
+  let elapsed;
+  if(!previous||previous.id!==next.id||next.time+.18<previous.received){
+    elapsed=next.time;
+  }else{
+    elapsed=previous.elapsed+step;
+    if(next.time!==previous.received){
+      const correction=next.time-elapsed;
+      elapsed+=Math.abs(correction)>.3?correction:correction*.28;
+    }
+  }
+  return {id:next.id,elapsed:Math.max(0,elapsed),received:next.time};
+}
+
 // Pass the projected pose in the current local scene into this painter.
 // Interpolation is kept in network coordinates because each rider can use
 // a differently oriented flight scene while approaching the same island.
@@ -139,7 +159,7 @@ export function createCourierPeers(scene,project,walk){
       const name=normalizeCourierName(peer.name)||'小镇邮差';
       let entry=entries.get(peer.id);
       if(!entry){
-        entry={name,target:pose,current:null,root:null,model:null,actor:null,saddle:null,badge:null,
+        entry={name,target:pose,current:null,root:null,model:null,actor:null,saddle:null,badge:null,emote:null,
           offset:new THREE.Vector3(),
           lookKey:'',badgeName:'',mounted:false,lastBuild:-Infinity};
         entries.set(peer.id,entry);
@@ -162,7 +182,7 @@ export function createCourierPeers(scene,project,walk){
       const model=new THREE.Group(),actor=traveller(false,pose.look);
       entry.root.add(model);
       model.add(actor);
-      Object.assign(entry,{model,actor,lookKey:key,saddle:null,mounted:false,lastBuild:clock});
+      Object.assign(entry,{model,actor,lookKey:key,saddle:null,mounted:false,lastBuild:clock,emote:null});
     }
     if(!entry.badge||entry.name!==entry.badgeName){
       disposeBadge(entry.badge);
@@ -175,6 +195,7 @@ export function createCourierPeers(scene,project,walk){
       entry.model.add(entry.saddle.root);
     }
     if(entry.mounted!==pose.mounted){
+      if(entry.emote){resetCourierEmote(entry.actor);entry.emote=null;}
       if(pose.mounted)entry.saddle.mount(1);
       else{
         entry.saddle?.dismount(entry.model);
@@ -224,16 +245,28 @@ export function createCourierPeers(scene,project,walk){
       entry.root.position.set(position.x+entry.offset.x,position.y,position.z+entry.offset.z);
       entry.root.rotation.y=position.yaw;
       if(entry.mounted){
+        entry.renderedEmote=null;
         entry.saddle.root.rotation.x=pose.pitch;
         entry.saddle.tick(clock,Math.min(1,pose.speed/13),pose.air,pose.lean);
-      }else walk(entry.actor,clock,pose.speed>.22);
+      }else{
+        const remoteEmote=pose.emote&&pose.speed<=.22?pose.emote:null;
+        if(entry.emote&&!remoteEmote)resetCourierEmote(entry.actor);
+        entry.emote=advancePeerEmote(entry.emote,remoteEmote,step);
+        const animating=entry.emote&&playCourierEmote(entry.actor,entry.emote.id,entry.emote.elapsed);
+        entry.renderedEmote=animating?entry.emote.id:null;
+        if(!animating){
+          walk(entry.actor,clock,pose.speed>.22);
+        }
+      }
       const scale=THREE.MathUtils.clamp(distance/10,1,3);
-      entry.badge.position.set(0,entry.mounted?3.43:2.2,0);
+      entry.badge.position.set(0,entry.mounted?3.43:2.2+(entry.emote?.id==='sit'?entry.actor.userData.body.position.y-.06:0),0);
       entry.badge.scale.set(entry.badge.userData.width*scale,.36*scale,1);
     }
   }
   return {setPeers,update,dispose(){setPeers([]);},
     get size(){return entries.size;},
     get visibleCount(){return [...entries.values()].filter(entry=>entry.root?.visible).length;},
+    get visibleEmotes(){return [...entries.values()].filter(entry=>entry.root?.visible&&entry.renderedEmote)
+      .map(entry=>entry.renderedEmote).join(',');},
   };
 }

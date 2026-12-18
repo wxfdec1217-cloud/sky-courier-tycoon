@@ -3,9 +3,150 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {box,cylinder,material} from '../models.js';
 import {hitsObstacle} from './collision.js';
 import {makeIslandRoom} from './skyIslandShelter.js';
+import {DECOR_THEMES,DECOR_FURNITURE,normalizeDecor,normalizeFurniturePosition,snapDecorPosition} from '../story/courierDecor.mjs';
 
 const walnut='#593335',oak='#a76540',gold='#dfaa59',paper='#ffedc9',jade='#276067',red='#a33945';
 const bay=2.60;
+const furnitureOptions=Object.fromEntries(DECOR_FURNITURE.map(item=>[item.id,item]));
+const themes=Object.fromEntries(DECOR_THEMES.map(theme=>[theme.id,theme]));
+const furnitureLayouts={
+  lamp:[
+    {x:-.598,y:0,z:-2.18,yaw:0},
+    {x:2.55,y:0,z:-.78,yaw:0},
+  ],
+  rug:[
+    {x:.18,y:.062,z:.733,yaw:0},
+    {x:.63,y:.062,z:-.4,yaw:0},
+  ],
+  shelf:[
+    {x:-2.794,y:0,z:1.652,yaw:Math.PI/2},
+    {x:1.84,y:0,z:2.35,yaw:Math.PI},
+  ],
+};
+const furnitureIds=Object.keys(furnitureLayouts);
+
+function furnitureFootprint(id,layout){
+  if(id==='lamp')return {x:layout.x,z:layout.z,radius:.302};
+  const [width,depth]=id==='rug'?[1.275,.837]:[.744,.3];
+  const sideways=Math.abs(Math.sin(layout.yaw))>.5;
+  return {x:layout.x,z:layout.z,w:sideways?depth:width,d:sideways?width:depth};
+}
+function halfExtents(footprint){
+  return [footprint.radius??footprint.w,footprint.radius??footprint.d];
+}
+function footprintOverlap(a,b,margin=.035){
+  const dx=Math.abs(a.x-b.x),dz=Math.abs(a.z-b.z);
+  if(a.radius!==undefined&&b.radius!==undefined)return Math.hypot(dx,dz)<a.radius+b.radius+margin;
+  if(b.radius!==undefined)return footprintOverlap(b,a,margin);
+  if(a.radius!==undefined){
+    return Math.hypot(Math.max(0,dx-b.w),Math.max(0,dz-b.d))<a.radius+margin;
+  }
+  return dx<a.w+b.w+margin&&dz<a.d+b.d+margin;
+}
+
+function roomRoutesConnected(room,level,blockers){
+  // Test the actual walkable floor, not just furniture-to-furniture distance.
+  // This preserves routes from the front door to the bed, desk and each bay.
+  const goals=[room.points.bed,room.points.desk];
+  for(let i=0;i<level;i++)goals.push({x:3.129+bay*(i+.5),z:1.2});
+  const pending=new Set(goals);
+  const step=.25;
+  const minX=Math.ceil(-2.79/step),maxX=Math.floor((2.79+bay*level)/step);
+  const minZ=Math.ceil(-2.43/step),maxZ=Math.floor(2.43/step);
+  const stride=maxX-minX+1,visited=new Uint8Array(stride*(maxZ-minZ+1));
+  const queue=[];
+  function add(i,j){
+    if(i<minX||i>maxX||j<minZ||j>maxZ)return;
+    const key=(j-minZ)*stride+i-minX;
+    if(visited[key])return;
+    visited[key]=1;
+    const x=i*step,z=j*step;
+    if(!room.canWalk(x,z)||blockers.some(o=>hitsObstacle(x,z,o,.226)))return;
+    queue.push([i,j]);
+    for(const goal of pending)if(Math.hypot(x-goal.x,z-goal.z)<.86)pending.delete(goal);
+  }
+  add(0,9);
+  for(let i=0;i<queue.length&&pending.size;i++){
+    const [x,z]=queue[i];
+    add(x+1,z);add(x-1,z);add(x,z+1);add(x,z-1);
+  }
+  return pending.size===0;
+}
+
+function shadeColor(color,factor){
+  return '#'+new THREE.Color(color).multiplyScalar(factor).getHexString();
+}
+function creamColor(color,amount){
+  return '#'+new THREE.Color(color).lerp(new THREE.Color('#fff8e7'),amount).getHexString();
+}
+function keyRGB(r,g,b){
+  return Math.round(r*1e6)+','+Math.round(g*1e6)+','+Math.round(b*1e6);
+}
+function colorKey(color){return keyRGB(Math.fround(color.r),Math.fround(color.g),Math.fround(color.b));}
+
+// Room themes map the actual materials; the default keeps the original colors.
+// Materials in models.js are shared throughout the island, so plain room meshes
+// use private clones and merged meshes keep a copy of their original vertex colors.
+function starterPalette(id){
+  if(id==='wood')return {};
+  const t=themes[id];
+  const map={};
+  const set=(original,result)=>{for(const c of original)map[c]=result;};
+  set(['#cfb197'],shadeColor(t.wall,.85));
+  set(['#ddc1a1'],shadeColor(t.wall,.94));
+  set(['#e4cbaa'],t.wall);
+  set(['#dfc39d'],shadeColor(t.wall,.96));
+  set(['#6b483b'],shadeColor(t.floor,.55));
+  set(['#a87452'],shadeColor(t.floor,.89));
+  set(['#b07d59'],t.floor);
+  set(['#af8461'],creamColor(t.floor,.24));
+  set(['#805d4a','#88654d','#6e4c38','#694536'],shadeColor(t.trim,.70));
+  set(['#754a37','#82563f','#936343','#8b5d40','#805a43','#76503a'],t.trim);
+  set(['#ac7953','#a77b54','#946d50','#a27757',oak],shadeColor(t.floor,.77));
+  set([walnut],t.trim);
+  set(['#759487'],t.bed);
+  set(['#a2b59b'],creamColor(t.bed,.32));
+  set(['#e8c894','#f5deba'],creamColor(t.bed,.76));
+  set([jade],t.textile);
+  set(['#437e76'],creamColor(t.textile,.14));
+  set(['#85574e'],shadeColor(t.textile,.73));
+  set(['#b37d5b'],creamColor(t.textile,.12));
+  set([red],id==='forest'?'#a86c53':'#82658b');
+  return map;
+}
+function preparePlainTint(root){
+  const candidates=new Set([...Object.keys(starterPalette('forest')),...Object.keys(starterPalette('sky'))]);
+  const entries=[];
+  root.traverse(mesh=>{
+    if(!mesh.isMesh||!mesh.material?.color)return;
+    const original='#'+mesh.material.color.getHexString();
+    if(!candidates.has(original))return;
+    mesh.material=mesh.material.clone();
+    entries.push({mesh,original});
+  });
+  return palette=>{
+    for(const {mesh,original} of entries)mesh.material.color.set(palette[original]||original);
+  };
+}
+function tintBatches(groups,palette,revision){
+  const replacements=new Map(Object.entries(palette).map(([from,to])=>[
+    colorKey(new THREE.Color(from)),new THREE.Color(to),
+  ]));
+  for(const group of groups)group.traverse(mesh=>{
+    const attr=mesh.geometry?.getAttribute('color');
+    if(!attr||mesh.userData.tintRevision===revision)return;
+    const original=mesh.userData.untintedColors??=attr.array.slice();
+    for(let i=0;i<original.length;i+=3){
+      const replacement=replacements.get(keyRGB(original[i],original[i+1],original[i+2]));
+      const r=replacement?replacement.r:original[i];
+      const g=replacement?replacement.g:original[i+1];
+      const b=replacement?replacement.b:original[i+2];
+      attr.array[i]=r;attr.array[i+1]=g;attr.array[i+2]=b;
+    }
+    attr.needsUpdate=true;
+    mesh.userData.tintRevision=revision;
+  });
+}
 function sphere(parent,scale,position,color){
   const large=Math.max(...scale)>.21;
   const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,large?16:10,large?11:7),material(color));
@@ -105,11 +246,14 @@ function furnishStarter(room,surface){
   }
   rim(door,0,1.53,2.62,.208,.017,gold);
   star(door,0,1.53,2.606,.173,gold);
-  for(const layer of [floor,back,door])batch(layer,surface);
+  const layers=[floor,back,door];
+  for(const layer of layers)batch(layer,surface);
+  return layers;
 }
 
 function shopFurniture(room,surface){
   const lamp=group(room.scene,-.598,0,-2.18);
+  lamp.name='云朵台灯';
   cylinder(lamp,.294,.272,.072,[0,.705,0],oak);
   cylinder(lamp,.076,.133,.714,[0,.365,0],walnut);
   cylinder(lamp,.185,.231,.095,[0,.052,0],oak);
@@ -119,10 +263,34 @@ function shopFurniture(room,surface){
   const glow=new THREE.PointLight('#ffb869',2.8,3.45);
   glow.position.y=1.326;lamp.add(glow);
   const shade=new THREE.MeshStandardMaterial({color:paper,emissive:'#ffbf64'});
+  const cloudShade=group(lamp);
   for(const [x,y,r] of [[-.147,1.115,.11],[0,1.164,.16],[.155,1.132,.112]]){
-    sphere(lamp,[r,r,r],[x,y,0],paper).material=shade;
+    sphere(cloudShade,[r,r,r],[x,y,0],paper).material=shade;
   }
+  const roseShade=group(lamp);
+  // Rounded blush shade with a pleated gold hem.
+  cylinder(roseShade,.112,.298,.289,[0,1.18,0],paper).material=shade;
+  cylinder(roseShade,.147,.147,.026,[0,1.327,0],gold);
+  const roseHem=rim(roseShade,0,1.035,0,.294,.017,gold);
+  roseHem.rotation.x=Math.PI/2;
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6;
+    sphere(roseShade,[.026,.065,.026],[Math.cos(a)*.27,1.04,Math.sin(a)*.27],gold);
+  }
+  const nightShade=group(lamp);
+  sphere(nightShade,[.222,.208,.222],[0,1.19,0],paper).material=shade;
+  for(const y of [1.04,1.34]){
+    const band=rim(nightShade,0,y,0,.159,.019,gold);
+    band.rotation.x=Math.PI/2;
+  }
+  for(let i=0;i<4;i++){
+    const a=i*Math.PI/2;
+    sphere(nightShade,[.017,.183,.017],[Math.cos(a)*.218,1.19,Math.sin(a)*.218],gold);
+  }
+  sphere(nightShade,[.068,.068,.068],[0,1.445,0],gold);
+  const lampShades=[cloudShade,roseShade,nightShade];
   const rug=group(room.scene,.18,.062,.733);
+  rug.name='星星地毯';
   box(rug,[2.383,.009,1.659],[0,0,0],jade);
   for(const s of [-1,1]){
     box(rug,[2.261,.005,.025],[0,.006,s*.756],gold);
@@ -130,10 +298,37 @@ function shopFurniture(room,surface){
     for(let i=-8;i<=8;i++)box(rug,[.092,.009,.037],[s*1.224,0,i*.09],paper);
     for(const z of [-.56,.56])box(rug,[.1,.009,.1],[s*.93,.01,z],gold).rotation.y=Math.PI/4;
   }
-  rim(rug,0,.014,0,.424,.014,gold).rotation.x=Math.PI/2;
-  for(let i=0;i<4;i++)box(rug,[.072,.01,i%2?.69:1.092],[0,.013,0],paper).rotation.y=i*Math.PI/4;
   batch(rug,surface);
+  const starPattern=group(rug);
+  rim(starPattern,0,.014,0,.424,.014,gold).rotation.x=Math.PI/2;
+  for(let i=0;i<4;i++)box(starPattern,[.072,.01,i%2?.69:1.092],[0,.013,0],paper).rotation.y=i*Math.PI/4;
+  batch(starPattern,surface);
+  const rosePattern=group(rug);
+  for(let i=0;i<6;i++){
+    const a=i*Math.PI/3;
+    sphere(rosePattern,[.104,.008,.197],[Math.sin(a)*.17,.018,Math.cos(a)*.17],paper).rotation.y=a;
+  }
+  cylinder(rosePattern,.09,.09,.016,[0,.017,0],gold);
+  for(const x of [-.63,.63]){
+    sphere(rosePattern,[.13,.008,.062],[x,.017,.11],'#e8d4c1').rotation.y=-x*1.1;
+    sphere(rosePattern,[.13,.008,.062],[x,.017,-.11],'#e8d4c1').rotation.y=x*1.1;
+  }
+  batch(rosePattern,surface);
+  const moonPattern=group(rug);
+  const crescent=new THREE.Shape().moveTo(.18,.32)
+    .quadraticCurveTo(-.25,.42,-.34,0)
+    .quadraticCurveTo(-.34,-.37,.12,-.34)
+    .quadraticCurveTo(-.09,-.16,-.02,.08)
+    .quadraticCurveTo(.035,.244,.18,.32);
+  const moon=new THREE.Mesh(new THREE.ShapeGeometry(crescent),material(paper));
+  moon.rotation.x=-Math.PI/2;moon.position.y=.018;moonPattern.add(moon);
+  for(const [x,z,r] of [[.29,.2,.14],[.47,-.18,.105],[-.55,-.19,.09],[-.61,.31,.11]]){
+    for(let i=0;i<2;i++)box(moonPattern,[.029,.008,r],[x,.018,z],gold).rotation.y=i*Math.PI/2;
+  }
+  // Shape geometry is indexed differently from the box geometry and is kept separate.
+  const rugPatterns=[starPattern,rosePattern,moonPattern];
   const shelf=group(room.scene,-2.794,0,1.652);
+  shelf.name='包裹置物架';
   shelf.rotation.y=Math.PI/2;
   box(shelf,[1.358,1.758,.062],[0,.937,-.184],walnut);
   for(const s of [-1,1])box(shelf,[.085,1.897,.451],[s*.672,.975,0],oak);
@@ -149,7 +344,26 @@ function shopFurniture(room,surface){
     star(m,0,0,.032,.065,paper);
     batch(m,surface);return m;
   });
-  return {lamp,shade,glow,shelf,rug,medals};
+  const shelfOriginal=group(shelf);
+  const shelfRose=group(shelf);
+  box(shelfRose,[1.483,.086,.506],[0,1.947,0],'#f3dfc7');
+  for(const s of [-1,1]){
+    sphere(shelfRose,[.084,.093,.084],[s*.61,2.023,.02],gold);
+    box(shelfRose,[.041,.34,.054],[s*.625,.82,.249],gold);
+  }
+  sphere(shelfRose,[.093,.058,.035],[-.11,1.925,.29],'#bc667a').rotation.z=-.43;
+  sphere(shelfRose,[.093,.058,.035],[.11,1.925,.29],'#bc667a').rotation.z=.43;
+  sphere(shelfRose,[.052,.052,.043],[0,1.925,.29],gold);
+  batch(shelfRose,surface);
+  const shelfNight=group(shelf);
+  box(shelfNight,[1.48,.082,.5],[0,1.947,0],gold);
+  for(const s of [-1,1]){
+    box(shelfNight,[.036,1.66,.045],[s*.655,1.02,.246],gold);
+    star(shelfNight,s*.5,2.015,.23,.095,paper);
+  }
+  batch(shelfNight,surface);
+  const shelfTrim=[shelfOriginal,shelfRose,shelfNight];
+  return {lamp,shade,glow,shelf,rug,medals,lampShades,rugPatterns,shelfTrim};
 }
 
 function sortingBench(layer,wall){
@@ -235,11 +449,27 @@ function addBay(room,index,surface){
   return {parts,obstacles};
 }
 
+function furniturePalette(id,style){
+  if(style===0)return {};
+  const color=furnitureOptions[id].swatches[style];
+  if(id==='rug')return {[jade]:color};
+  if(id==='lamp'){
+    return {
+      [oak]:shadeColor(color,.65),[walnut]:shadeColor(color,.4),
+    };
+  }
+  return {
+    [oak]:color,[walnut]:shadeColor(color,.39),
+    [jade]:shadeColor(color,.68),'#e5a04e':creamColor(color,.42),
+  };
+}
+
 export function createCourierRoom(){
   const room=makeIslandRoom({courier:true});
   const {scene,shell,points}=room;
   const surface=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.74});
-  furnishStarter(room,surface);
+  const tintPlain=preparePlainTint(scene);
+  const starter=furnishStarter(room,surface);
   const decor=shopFurniture(room,surface),bays=[];
   const sky=new THREE.DirectionalLight('#ffe2bc',1.19);
   sky.position.set(3,5,-4);
@@ -255,26 +485,164 @@ export function createCourierRoom(){
   }
   sphere(globe,[.091,.091,.091],[.46,.242,0],paper);
   batch(globe,surface);
-  let level=0,blockers=[];
-  function refresh(delivery){
+  let level=0,blockers=[],fixedBlockers=[],activeTheme;
+  let owned=new Set(),placed=new Set(),layouts={};
+  const ghostMaterial=new THREE.MeshBasicMaterial({color:'#8ad99b',transparent:true,opacity:.53,depthWrite:false});
+  const markerMaterial=new THREE.MeshBasicMaterial({color:'#8ad99b',transparent:true,opacity:.28,depthWrite:false,side:THREE.DoubleSide});
+  const marker=new THREE.Mesh(new THREE.PlaneGeometry(1,1),markerMaterial);
+  marker.rotation.x=-Math.PI/2;
+  marker.visible=false;
+  scene.add(marker);
+  let ghost,ghostId;
+
+  function selectedLayout(id,item){
+    const preset=furnitureLayouts[id][item.slot];
+    return item.position?{...preset,...item.position}:preset;
+  }
+  function canFit(id,layout,custom=true){
+    if(!owned.has(id)||!layout)return false;
+    const footprint=furnitureFootprint(id,layout);
+    const [halfWidth,halfDepth]=halfExtents(footprint);
+    if(custom){
+      if(layout.x-halfWidth< -3.035||layout.x+halfWidth>3.035+level*bay||Math.abs(layout.z)+halfDepth>2.66)return false;
+      if([...room.furniture,...fixedBlockers].some(o=>footprintOverlap(footprint,o)))return false;
+    }
+    const others=[...placed].filter(other=>other!==id).map(other=>({
+      id:other,footprint:furnitureFootprint(other,layouts[other]),
+    }));
+    if(others.some(other=>footprintOverlap(footprint,other.footprint)))return false;
+    if(id==='rug')return true;
+    // A floor rug is walkable. Solid furniture must leave the doorway and
+    // a continuous path to the main interaction spots and unlocked bays.
+    const entrance={x:0,z:2.1,w:.76,d:.52};
+    if(footprintOverlap(footprint,entrance))return false;
+    const solid=[...fixedBlockers,...others.filter(other=>other.id!=='rug').map(other=>other.footprint),footprint];
+    return roomRoutesConnected(room,level,solid);
+  }
+  function clearPlacementPreview(){
+    marker.visible=false;
+    if(ghost)ghost.removeFromParent();
+    ghost=null;ghostId=null;
+  }
+  function makeGhost(source){
+    const result=source.isMesh?new THREE.Mesh(source.geometry,ghostMaterial):new THREE.Group();
+    result.position.copy(source.position);
+    result.quaternion.copy(source.quaternion);
+    result.scale.copy(source.scale);
+    for(const child of source.children){
+      if(child.visible&&(child.isMesh||child.isGroup))result.add(makeGhost(child));
+    }
+    return result;
+  }
+  function previewPlacement(id,x,z,yaw){
+    if(!owned.has(id)||!Number.isFinite(x)||!Number.isFinite(z)){
+      clearPlacementPreview();return null;
+    }
+    const candidate=snapDecorPosition(x,z,yaw??layouts[id].yaw);
+    const layout={...layouts[id],...candidate};
+    const valid=!!normalizeFurniturePosition(candidate,level)&&canFit(id,layout);
+    if(ghostId!==id){
+      clearPlacementPreview();
+      ghost=makeGhost(decor[id]);ghostId=id;
+      scene.add(ghost);
+    }
+    ghost.position.set(candidate.x,layout.y,candidate.z);
+    ghost.rotation.y=candidate.yaw;
+    ghost.visible=Math.abs(candidate.x)<30&&Math.abs(candidate.z)<20;
+    const color=valid?'#8ad99b':'#ff735d';
+    ghostMaterial.color.set(color);markerMaterial.color.set(color);
+    const [w,d]=halfExtents(furnitureFootprint(id,layout));
+    marker.position.set(candidate.x,.081,candidate.z);
+    marker.scale.set(w*2+.08,d*2+.08,1);
+    marker.visible=ghost.visible;
+    return {...candidate,valid};
+  }
+  function pickFurniture(raycaster){
+    scene.updateMatrixWorld(true);
+    const meshes=[];
+    scene.traverseVisible(object=>{
+      if(object.isMesh&&object!==marker&&object.material?.visible!==false)meshes.push(object);
+    });
+    const hit=raycaster.intersectObjects(meshes,false)[0];
+    for(let object=hit?.object;object;object=object.parent){
+      const id=furnitureIds.find(key=>decor[key]===object);
+      if(id&&placed.has(id))return id;
+    }
+    return null;
+  }
+  function canApplyFurnitureOption(id,field,value){
+    if(!owned.has(id))return false;
+    if(field==='slot')return canFit(id,furnitureLayouts[id][value],false);
+    if(field==='placed'&&value)return canFit(id,layouts[id],!!layouts[id].custom);
+    return true;
+  }
+  function refresh(delivery,rawDecor){
     level=THREE.MathUtils.clamp(Math.floor(delivery.houseLevel||0),0,3);
+    const decoration=normalizeDecor(rawDecor,delivery.furniture||[],level);
+    owned=new Set(delivery.furniture||[]);
     shell.right.position.x=level*bay;
     while(bays.length<level)bays.push(addBay(room,bays.length,surface));
-    blockers=[];
+    fixedBlockers=[];
     bays.forEach(({parts,obstacles},i)=>{
       for(const part of parts)part.visible=i<level;
-      if(i<level)blockers.push(...obstacles);
+      if(i<level)fixedBlockers.push(...obstacles);
     });
+    layouts=Object.fromEntries(furnitureIds.map(id=>{
+      const item=decoration.furniture[id];
+      return [id,{...selectedLayout(id,item),custom:!!item.position}];
+    }));
+    // Keep custom arrangements if an item is purchased after its default slot
+    // was occupied. A conflicting piece remains owned in the furniture bag.
+    placed=new Set();
+    const placementOrder=[...furnitureIds].sort((a,b)=>Number(layouts[b].custom)-Number(layouts[a].custom));
+    for(const id of placementOrder){
+      const item=decoration.furniture[id];
+      if(!owned.has(id)||!item.placed)continue;
+      if(canFit(id,layouts[id],layouts[id].custom))placed.add(id);
+      else item.placed=false;
+    }
+    blockers=[...fixedBlockers,...[...placed].filter(id=>id!=='rug').map(id=>furnitureFootprint(id,layouts[id]))];
     globe.visible=level===3;
-    for(const id of ['lamp','rug','shelf'])decor[id].visible=!!delivery.furniture?.includes(id);
-    if(decor.lamp.visible)blockers.push({x:-.598,z:-2.18,radius:.291});
-    if(decor.shelf.visible)blockers.push({x:-2.794,z:1.652,w:.244,d:.725});
+    const theme=decoration.theme,palette=starterPalette(theme);
+    if(activeTheme!==theme){
+      tintPlain(palette);
+      activeTheme=theme;
+    }
+    tintBatches([...starter,globe,...bays.flatMap(b=>b.parts)],palette,'theme:'+theme);
+    for(const id of furnitureIds){
+      const item=decoration.furniture[id];
+      const object=decor[id],layout=layouts[id];
+      object.visible=placed.has(id);
+      object.position.set(layout.x,layout.y,layout.z);
+      object.rotation.y=layout.yaw;
+      object.userData.decorStyle=item.style;
+      object.userData.decorSlot=item.slot;
+      tintBatches([object],furniturePalette(id,item.style),'furniture:'+id+':'+item.style);
+    }
+    if(room.starterRug)room.starterRug.visible=!owned.has('rug');
+    const lampStyle=decoration.furniture.lamp.style;
+    for(const [index,shadeGroup] of decor.lampShades.entries())shadeGroup.visible=index===lampStyle;
+    decor.shade.color.set(furnitureOptions.lamp.swatches[lampStyle]);
+    decor.shade.emissive.set(['#ffbf64','#ef9e8e','#a3c9fc'][lampStyle]);
+    decor.glow.color.set(['#ffb869','#ffc0a8','#c8ddff'][lampStyle]);
+    for(const [index,pattern] of decor.rugPatterns.entries())pattern.visible=index===decoration.furniture.rug.style;
+    for(const [index,trim] of decor.shelfTrim.entries())trim.visible=index===decoration.furniture.shelf.style;
     decor.medals.forEach((m,i)=>{m.visible=delivery.delivered>i*3;});
+    return decoration;
   }
   refresh({});
   return {
-    scene,points,refresh,
+    scene,points,refresh,get level(){return level;},
     canWalk(x,z){return room.canWalk(x,z)&&!blockers.some(o=>hitsObstacle(x,z,o,.226));},
+    getFurniturePlacement(id){
+      const layout=layouts[id];
+      return layout?{x:layout.x,z:layout.z,yaw:layout.yaw}:null;
+    },
+    canPlaceFurniture(id,x,z,yaw=layouts[id]?.yaw){
+      const candidate=normalizeFurniturePosition({x,z,yaw},level);
+      return !!candidate&&canFit(id,candidate);
+    },
+    canApplyFurnitureOption,previewPlacement,clearPlacementPreview,pickFurniture,
     render(renderer,camera,night,time){
       sky.intensity=night?0:1.21;
       sconces.intensity=night&&level?16:0;

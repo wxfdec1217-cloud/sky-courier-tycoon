@@ -6,6 +6,8 @@ import {createWorld} from './game/courierWorld.js';
 import {makePanels} from './game/courierPanels.js';
 import {createStartScreen} from './game/courierStart.js';
 import {createCourierOnline} from './game/courierOnline.js';
+import {createDecorPanel} from './game/courierDecorPanel.js';
+import {createEmotePanel} from './game/courierEmotePanel.js';
 import './courier.css';
 
 const $=id=>document.getElementById(id);
@@ -14,6 +16,7 @@ try{saved=JSON.parse(localStorage.getItem(COURIER_SAVE));}catch{}
 const state=loadCourier(saved);
 const d=state.delivery;
 let requestedOnline=false;
+let houseShopping=false;
 let noticeTimer;
 function notify(text){
   clearTimeout(noticeTimer);$('feedback').textContent=text;
@@ -46,7 +49,7 @@ const panels=makePanels({state,
   },
   onDepart:depart,getFlight:()=>ride?.finished?null:ride,
   nearShop(){notify('从街市入口出发，左手第一间红白棚就是恬恬商店。');},
-  onSave(){save();world.refresh();},
+  onSave(){world.refresh();save();},
   onLook:(profile,angle)=>world.showLook(profile,angle),
   onClose(page){
     if(page==='closet')world.hideLook();
@@ -73,8 +76,32 @@ const online=createCourierOnline({
   onStatus:()=>{},
   notify
 });
+const decor=createDecorPanel({
+  state,
+  onChange(){world.refresh();save();},
+  onClose(){world?.hideDecor();keys.clear();previous=performance.now();},
+  onShop(){
+    houseShopping=true;
+    keys.clear();
+    notify('从屋门出发，按 M 飞往风铃街市，橡木家具店在主街深处左侧。');
+  },
+  onView(direction){world?.rotateDecor(direction);},
+  onPick:(x,y)=>world?.pickDecorFurniture(x,y),
+  onDragStart:id=>world?.beginDecorDrag(id),
+  onDragMove:(x,y)=>world?.previewDecorDrag(x,y),
+  onDragRotate:()=>world?.rotateDecorDrag(),
+  onDragHide:()=>world?.hideDecorGhost(),
+  onDrop:(x,y)=>world?.finishDecorDrag(x,y),
+  onDragEnd:()=>world?.clearDecorDrag(),
+  canApplyFurnitureOption:(id,field,value)=>world?.room.canApplyFurnitureOption(id,field,value),
+});
+const emotes=createEmotePanel({
+  onPlay(id){if(!world?.playEmote(id))notify('请在地面步行状态下使用动作。');},
+  onClose(){keys.clear();previous=performance.now();},
+  notify
+});
 function controlsBlocked(){
-  return startScreen.active||!!panels.page||!!online.active||changing;
+  return startScreen.active||!!panels.page||!!online.active||!!decor.active||!!emotes.active||changing;
 }
 function show(page){
   if(controlsBlocked())return;
@@ -84,6 +111,18 @@ function show(page){
     online.open();
     return;
   }
+  if(page==='decor'){
+    if(world.mode!=='room'){notify('走到自家蘑菇屋门口按 E，进屋后按 H 装修。');return;}
+    houseShopping=false;
+    if(world.showDecor())decor.open();
+    return;
+  }
+  if(page==='emotes'){
+    if(!['home','room','town','explore'].includes(world.mode)){notify('请下马后再使用动作。');return;}
+    emotes.open();
+    return;
+  }
+  if(page==='furniture')houseShopping=false;
   if(world.place?.indoors&&['map','orders'].includes(page)){notify('先从教室走回校园再起飞。');return;}
   if(ride&&!ride.finished){
     if(page!=='pause'&&(page!=='map'||world.mode!=='ride'))return;
@@ -160,9 +199,9 @@ function interact(){action()?.[1]();}
 $('action').onclick=interact;
 $('pause').onclick=()=>show('pause');
 document.querySelectorAll('[data-page]').forEach(btn=>btn.onclick=()=>show(btn.dataset.page));
-const pages={KeyL:'orders',KeyM:'map',KeyT:'map',KeyB:'bag',KeyC:'closet',KeyN:'online'};
+const pages={KeyL:'orders',KeyM:'map',KeyT:'map',KeyB:'bag',KeyC:'closet',KeyN:'online',KeyH:'decor',KeyG:'emotes'};
 addEventListener('keydown',e=>{
-  if(e.isComposing||changing||startScreen.active||online.active||!world)return;
+  if(e.isComposing||changing||startScreen.active||online.active||decor.active||emotes.active||!world)return;
   if(panels.page){
     if(e.code==='Escape'){e.preventDefault();if(panels.page!=='result')panels.close();}
     return;
@@ -191,6 +230,7 @@ function updateHUD(){
   $('compass').hidden=hidden;
   if(!hidden)radar(world,ride,performance.now());
   $('toolbar').hidden=hidden||!!ride;
+  document.querySelector('[data-page="decor"]').hidden=!['home','room'].includes(m);
   $('course').hidden=!trip||m==='landing'||m==='approach';
   $('trail').hidden=!trip;
   $('target').hidden=true;
@@ -227,16 +267,24 @@ function updateHUD(){
   if(m==='explore')guide=[world.isle.name+'的家','按 M 选择下一座岛屿。'];
   else if(m==='town'){
     const pts=world.place.points,near=pts.reduce((a,b)=>distance(world.player.position,a)<distance(world.player.position,b)?a:b);
-    guide=state.place==='market'?['风铃街市','入口左侧进货，右侧换装。深处是家具店和飞马店。']:
+    guide=state.place==='market'?(houseShopping?['橡木家具店','沿主街直走，深处左边的家具店可以购买家居和扩建。']:['风铃街市','入口左侧进货，右侧换装。深处是家具店和飞马店。']):
       state.place==='school'?['星风飞行学校',world.place.indoors?'走近森森，按 E 学习骑术。':'走到教学楼正门，按 E 进入教室。']:
       ['中心广场','走上台阶，在喷泉前按 E 解锁景观。'];
     if(state.place!=='market')target({...near,y:world.place.height(near.x,near.z)},near.label,2.4);
+    else if(houseShopping){
+      const shop=pts.find(p=>p.type==='furniture');
+      if(shop)target({...shop,y:world.place.height(shop.x,shop.z)},'橡木家具店',2.4);
+    }
   }
-  else if(m==='room')guide=['我的小屋 · 扩建 '+d.houseLevel+'/3','书桌接单，床边休息，门口出屋。'];
+  else if(m==='room'){
+    guide=houseShopping?['前往家具店','靠近门按 E 出屋，再按 M 飞往风铃街市。']:['我的小屋 · 扩建 '+d.houseLevel+'/3','按 H 装修小屋 · 书桌接单，床边休息。'];
+    if(houseShopping)target({x:0,y:.02,z:2.6},'屋门 · 出发去家具店',1.7);
+  }
+  else if(m==='home'&&houseShopping)guide=['购买家居','按 M 选择风铃街市，寻找主街深处左侧的橡木家具店。'];
   else if(all)guide=['今天的包裹已全部签收','回屋到床边休息，或按 L 结束今天。'];
   else guide=d.delivered===0?['第一封明信片','按 L 接单上马，第一封信已备好。']:['今日配送','按 M 飞往街市进货，按 L 接单。'];
   $('prompt').firstElementChild.textContent=guide[0];$('prompt').lastElementChild.textContent=guide[1];
-  $('hints').textContent='WASD 移动　·　Shift 奔跑　·　拖动旋转　·　滚轮缩放';
+  $('hints').textContent='WASD 移动　·　Shift 奔跑　·　G 动作　·　拖动视角　·　滚轮缩放';
   if(m==='home'&&!all)target(world.yard.mailbox.position,'订单信箱',1.37);
 }
 function frame(now){
