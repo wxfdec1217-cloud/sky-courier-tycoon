@@ -6,7 +6,7 @@
 
 ## 试玩
 
-[Vibe Hub 在线试玩](https://gamesvibe.app/play/NTyKjqHY5FXZGEObgXj1Q)。也可直接用支持 WebGL 的桌面浏览器打开 `index.html`，或访问 [GitHub Pages](https://wxfdec1217-cloud.github.io/sky-courier-tycoon/)。
+[Vibe Hub 在线试玩](https://gamesvibe.app/play/eIUpait27Yx0v5nvYj-ha)。也可直接用支持 WebGL 的桌面浏览器打开 `index.html`，或访问 [GitHub Pages](https://wxfdec1217-cloud.github.io/sky-courier-tycoon/)。
 
 - L 查看订单，M 航图，B 背包及收集清单，C 衣橱。
 - WASD 移动或操控飞马，空格上升、Q 下降、Shift 冲刺、F 辅助对准航向。
@@ -30,4 +30,5 @@ npm run build
 ## 技术及素材
 
 Three.js、Vite。空岛草甸和岩体参考 stylized-meadow 与 rock-cliff-lab，并保留两者的许可证及 Three.js 许可证。模型为项目自制和已有场景素材，运行时模型包含在发行版中，相关第三方素材遵循原有授权。
+
 
