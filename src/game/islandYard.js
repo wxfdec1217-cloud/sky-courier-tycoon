@@ -119,10 +119,10 @@ export function buildIslandYard(island,renderer,obstacles,announce,roofFire){
   ];
   box(island,[.085,.69,.085],[-1.24,islandHeight(-1.24,.72)+.33,.72],'#95683d');
   obstacles.push({x:4.6,z:-2.5,radius:.38},{x:-1.24,z:.72,radius:.13});
-  Promise.all(reusedAssets.map(([name,settings])=>placeAsset(name,settings))).then(()=>{
+  const gardenReady=Promise.all(reusedAssets.map(([name,settings])=>placeAsset(name,settings))).then(()=>{
   renderer.domElement.dataset.gardenAssets='ready';
   }).catch(error=>{console.error(error);announce('部分庭院模型加载失败，请刷新页面。');});
-  loader.loadAsync(assetUrl('fantasy-mushroom-house.glb')).then(({scene:model})=>{
+  const houseReady=loader.loadAsync(assetUrl('fantasy-mushroom-house.glb')).then(({scene:model})=>{
   model.scale.setScalar(islandCottage.scale);
   const door=model.getObjectByName('fantasy-mushroom-house_front_door');
   if(door){
@@ -155,5 +155,6 @@ export function buildIslandYard(island,renderer,obstacles,announce,roofFire){
   }).catch(error=>{console.error(error);announce('蘑菇屋模型加载失败，请刷新重试。');});
 
   return {house,houseBounds,doorPosition,doorCollider,gate,gateZ,half,gateWall,leaves,mailbox,
+    ready:Promise.all([houseReady,gardenReady]),houseReady,gardenReady,
     get houseDoor(){return houseDoor;}};
 }

@@ -1,13 +1,13 @@
 {
   "name": "sky-courier-tycoon",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "commonjs",
   "description": "从小镇邮差到世界首富 · 3D 空岛邮差经营游戏",
   "scripts": {
     "dev": "node scripts/restore-models.mjs && vite --host 127.0.0.1 --open /sky-island.html",
     "build": "node scripts/restore-models.mjs && node scripts/build-sky-island-offline.mjs",
-    "test": "node --test scripts/courier-run.test.mjs scripts/courier-approach.test.mjs scripts/courier-wealth.test.mjs"
+    "test": "node --test scripts/courier-run.test.mjs scripts/courier-approach.test.mjs scripts/courier-wealth.test.mjs scripts/courier-online.test.mjs"
   },
   "dependencies": {
     "three": "^0.186.1"

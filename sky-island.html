@@ -5,18 +5,52 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183c40">
   <title>从小镇邮差到世界首富</title>
+  <style>
+    html,body{margin:0;background:#163c3b}
+    [hidden]{display:none!important}
+    #loading{position:fixed;inset:0;display:grid;place-content:center;z-index:10;background:#163c3b;color:#fff4d8;text-align:center;padding:24px}
+    #loading-progress{width:min(420px,82vw);height:10px;accent-color:#e1bd77}
+  </style>
 </head>
 <body>
   <main id="island" aria-label="从小镇邮差到世界首富 · 3D 空岛"></main>
-  <div id="loading">正在准备云上小院…</div>
+  <section id="loading" aria-label="加载游戏" aria-busy="true">
+    <div class="loading-mark" aria-hidden="true">✉</div>
+    <h1>从小镇邮差到世界首富</h1>
+    <progress id="loading-progress" aria-label="游戏加载进度" max="100" value="0"></progress>
+    <div class="loading-detail">
+      <span id="loading-status" role="status">正在读取游戏资源…</span>
+      <b id="loading-percent">0%</b>
+    </div>
+  </section>
+  <section id="start-screen" hidden aria-labelledby="start-title">
+    <div class="start-paper">
+      <div class="start-kicker"><span class="start-seal" aria-hidden="true">✉</span><span id="start-kicker">小镇邮政社 · 新邮差任命书</span></div>
+      <h1 id="start-title">从小镇邮差<span>到世界首富</span></h1>
+      <div class="start-divider" aria-hidden="true"></div>
+      <p class="start-story" id="start-story">云海之上，有十四座浮岛等待你的来信。从今天起，你就是小镇的邮递员。骑上飞马，从投递第一封明信片开始，赚取金币、置办家业，逐步成为世界首富。</p>
+      <p id="start-save" class="start-save" hidden></p>
+      <form id="start-form" novalidate>
+        <label for="start-name">邮差姓名</label>
+        <input id="start-name" name="courier-name" type="text" maxlength="40" autocomplete="nickname" placeholder="给自己取个名字" spellcheck="false" aria-describedby="start-name-note">
+        <small id="start-name-note">最多 16 个字符，留空将使用“小邮差”。</small>
+        <div class="start-actions">
+          <button id="start-solo" type="submit" class="start-primary">开始旅程</button>
+          <button id="start-online" type="button" class="start-secondary">好友联机</button>
+        </div>
+        <p class="start-share">在同一群岛相遇、同行，各自保留经营进度。</p>
+      </form>
+    </div>
+  </section>
   <button id="compass" data-page="map" hidden aria-label="群岛航图"><canvas width="400" height="400"></canvas><span>航图 M</span></button>
   <header id="toolbar" hidden>
-    <div class="ledger"><strong id="location"></strong><span id="wealth"></span><span id="wealth-badge" hidden>✦ 世界首富</span></div>
+    <div class="ledger"><div class="ledger-identity"><strong id="location"></strong><span id="courier-name"></span></div><span id="wealth"></span><span id="wealth-badge" hidden>✦ 世界首富</span></div>
     <nav>
       <button data-page="orders">今日订单 <kbd>L</kbd></button>
       <button data-page="map">飞往各岛 <kbd>M</kbd></button>
       <button data-page="closet">衣橱 <kbd>C</kbd></button>
       <button data-page="bag">背包 <kbd>B</kbd></button>
+      <button data-page="online">联机 <kbd>N</kbd></button>
     </nav>
   </header>
   <div id="trail" hidden>

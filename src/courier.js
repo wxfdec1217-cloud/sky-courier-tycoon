@@ -1,9 +1,11 @@
 import {atlas,takeOff,bearing,wrap,airDistance,openIsland} from './story/skyRoutes.mjs';
 import {createRadar} from './game/courierAtlas.js';
 import {Vector3} from 'three';
-import {COURIER_SAVE,loadCourier,startRide,advanceRide,endDay,handOver,payCourier} from './story/courierRun.mjs';
+import {COURIER_SAVE,loadCourier,normalizeCourierName,startRide,advanceRide,endDay,handOver,payCourier} from './story/courierRun.mjs';
 import {createWorld} from './game/courierWorld.js';
 import {makePanels} from './game/courierPanels.js';
+import {createStartScreen} from './game/courierStart.js';
+import {createCourierOnline} from './game/courierOnline.js';
 import './courier.css';
 
 const $=id=>document.getElementById(id);
@@ -11,6 +13,7 @@ let saved;
 try{saved=JSON.parse(localStorage.getItem(COURIER_SAVE));}catch{}
 const state=loadCourier(saved);
 const d=state.delivery;
+let requestedOnline=false;
 let noticeTimer;
 function notify(text){
   clearTimeout(noticeTimer);$('feedback').textContent=text;
@@ -21,8 +24,15 @@ function save(){
   catch{$('warning').hidden=false;}
 }
 let world;
-try{world=createWorld(state,notify);}
-catch(error){$('loading').textContent='无法加载 3D 小院。请用开启硬件加速的 Edge 或 Chrome 打开。';throw error;}
+const startScreen=createStartScreen({state,onStart(name,mode){
+  state.name=normalizeCourierName(name)||'小邮差';
+  requestedOnline=mode==='online';
+  keys.clear();
+  previous=performance.now();
+  save();
+  if(!state.created)panels.show('closet');
+  else if(requestedOnline){requestedOnline=false;online.open();}
+}});
 const radar=createRadar($('compass').querySelector('canvas'));
 const keys=new Set();
 let ride,changing=false,previous=performance.now();
@@ -37,12 +47,16 @@ const panels=makePanels({state,
   onDepart:depart,getFlight:()=>ride?.finished?null:ride,
   nearShop(){notify('从街市入口出发，左手第一间红白棚就是恬恬商店。');},
   onSave(){save();world.refresh();},
-  onLook:world.showLook,
+  onLook:(profile,angle)=>world.showLook(profile,angle),
   onClose(page){
     if(page==='closet')world.hideLook();
     if(ride)ride.paused=false;
     previous=performance.now();
     keys.clear();
+    if(page==='closet'&&requestedOnline&&state.created){
+      requestedOnline=false;
+      online.open();
+    }
   },
   onQuit(){if(!ride.order){reset();return;}ride.finished='quit';settle();},
   onNext(){fade(()=>{endDay(state);state.place='home';save();world.goHome();},'第 '+(d.day+1)+' 天　·　清晨');},
@@ -52,9 +66,24 @@ const panels=makePanels({state,
   },
   onExplore(){world.explore();ride=null;},
 });
+const online=createCourierOnline({
+  getPose:()=>startScreen.active||!world?null:world.getNetworkPose(),
+  getName:()=>state.name||'小邮差',
+  onPeers:peers=>world?.setNetworkPeers(peers),
+  onStatus:()=>{},
+  notify
+});
+function controlsBlocked(){
+  return startScreen.active||!!panels.page||!!online.active||changing;
+}
 function show(page){
-  if(panels.page||changing)return;
+  if(controlsBlocked())return;
   keys.clear();
+  if(page==='online'){
+    if(ride&&!ride.finished){notify('请降落后再管理联机房间');return;}
+    online.open();
+    return;
+  }
   if(world.place?.indoors&&['map','orders'].includes(page)){notify('先从教室走回校园再起飞。');return;}
   if(ride&&!ride.finished){
     if(page!=='pause'&&(page!=='map'||world.mode!=='ride'))return;
@@ -101,7 +130,7 @@ function settle(){
   panels.result({ride,receipt,who:world.isle?.name,line:world.isle?.greeting});
 }
 function action(){
-  if(changing||panels.page)return;
+  if(controlsBlocked())return;
   const m=world.mode,p=world.player.position;
   if(m==='home'){
     const {doorPosition,doorCollider,mailbox}=world.yard;
@@ -131,9 +160,9 @@ function interact(){action()?.[1]();}
 $('action').onclick=interact;
 $('pause').onclick=()=>show('pause');
 document.querySelectorAll('[data-page]').forEach(btn=>btn.onclick=()=>show(btn.dataset.page));
-const pages={KeyL:'orders',KeyM:'map',KeyT:'map',KeyB:'bag',KeyC:'closet'};
+const pages={KeyL:'orders',KeyM:'map',KeyT:'map',KeyB:'bag',KeyC:'closet',KeyN:'online'};
 addEventListener('keydown',e=>{
-  if(e.isComposing||changing)return;
+  if(e.isComposing||changing||startScreen.active||online.active||!world)return;
   if(panels.page){
     if(e.code==='Escape'){e.preventDefault();if(panels.page!=='result')panels.close();}
     return;
@@ -146,7 +175,7 @@ addEventListener('keydown',e=>{
   keys.add(e.code);
 });
 addEventListener('keyup',e=>keys.delete(e.code));
-function blur(){keys.clear();if(ride&&!ride.finished&&!panels.page)show('pause');}
+function blur(){keys.clear();if(ride&&!ride.finished&&!controlsBlocked())show('pause');}
 addEventListener('blur',blur);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)blur();});
 function target(point,name,height){
@@ -157,7 +186,7 @@ function target(point,name,height){
 }
 function updateHUD(){
   const flying=ride&&!ride.finished,m=world.mode;
-  const hidden=!!panels.page||changing;
+  const hidden=controlsBlocked();
   const trip=!!flying&&!hidden;
   $('compass').hidden=hidden;
   if(!hidden)radar(world,ride,performance.now());
@@ -191,6 +220,7 @@ function updateHUD(){
   }
   const all=d.orders.every(o=>o.status==='delivered');
   $('location').textContent=(m==='room'?'蘑菇屋':atlas[state.place].name)+'　·　第 '+d.day+' 天';
+  if($('courier-name'))$('courier-name').textContent=state.name;
   $('wealth').textContent='◈ '+state.coins+' 金币　　已送 '+d.orders.filter(o=>o.status==='delivered').length+' / 3';
   $('wealth-badge').hidden=d.wealthDay==null;
   let guide;
@@ -213,19 +243,36 @@ function frame(now){
   const dt=Math.max(0,(now-previous)/1000);previous=now;
   const down=(...codes)=>codes.some(code=>keys.has(code));
   const c={left:down('KeyA','ArrowLeft'),right:down('KeyD','ArrowRight'),forward:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),boost:down('ShiftLeft','ShiftRight'),jump:down('Space'),down:down('KeyQ','ControlLeft'),aim:down('KeyF')};
-  if(ride&&!ride.finished&&!panels.page&&!changing&&world.mode!=='mount'&&world.mode!=='approach'){
+  const blocked=controlsBlocked();
+  if(ride&&!ride.finished&&!blocked&&world.mode!=='mount'&&world.mode!=='approach'){
     advanceRide(ride,c,dt);
     if(ride.feedback){notify(ride.feedback);ride.feedback=null;}
     if(ride.finished)settle();
   }
-  world.draw(dt,c,!!panels.page||changing);
+  world.draw(dt,startScreen.active?{}:c,blocked&&!startScreen.active,startScreen.active);
+  online.update(now);
   if(ride?.arrived&&!ride.order&&world.mode!=='approach'){
     state.place=world.location;ride=null;keys.clear();save();notify('抵达'+atlas[state.place].name);
   }
   updateHUD();
   requestAnimationFrame(frame);
 }
-$('loading').hidden=true;
-if(!state.created)show('closet');
-else save();
-requestAnimationFrame(frame);
+async function initialize(){
+  try{
+    startScreen.step(14,'正在准备邮差档案');
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    startScreen.step(32,'正在构建空岛与角色');
+    world=createWorld(state,notify,(percent,label)=>startScreen.step(percent,label));
+    startScreen.step(59,'正在载入屋舍与植被');
+    previous=performance.now();
+    requestAnimationFrame(frame);
+    await world.ready;
+    startScreen.step(96,'正在准备启程');
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    startScreen.ready();
+  }catch(error){
+    console.error(error);
+    startScreen.fail('无法加载 3D 小院。请刷新重试，或使用开启硬件加速的 Edge 或 Chrome。');
+  }
+}
+initialize();

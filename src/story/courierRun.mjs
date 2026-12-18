@@ -3,6 +3,10 @@ import {freshDelivery,loadDelivery,beginDelivery,settleDelivery,finishDeliveryDa
 import {takeOff,openIsland} from './skyRoutes.mjs';
 
 export const COURIER_SAVE='mist-town-courier-3d-v1';
+export function normalizeCourierName(value){
+  if(typeof value!=='string')return '';
+  return Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,'').trim()).slice(0,16).join('');
+}
 export const defaultLook={skin:'#ffdab6',hair:'#663948',coat:'#227e79',eye:'#457871',style:1,face:0,eyes:0,hat:0};
 export const gear={courier:'初行礼服',outfit_sky:'晴空外套',outfit_red:'红莓斗篷'};
 export function loadCourier(raw){
@@ -16,7 +20,7 @@ export function loadCourier(raw){
   const landscape=valid&&[1,2].includes(raw.landscape)?raw.landscape:0;
   const scenery=['sun','bloom','snow'].slice(0,landscape+1).includes(raw?.scenery)?raw.scenery:'sun';
   const place=valid&&openIsland({delivery},raw.place)?raw.place:'home';
-  return {version:1,delivery,look,created:valid&&raw.created===true,landscape,scenery,place,
+  return {version:1,delivery,look,name:valid?normalizeCourierName(raw.name):'',created:valid&&raw.created===true,landscape,scenery,place,
     journeys:valid&&Number.isSafeInteger(raw.journeys)?raw.journeys:0,
     coins:valid&&Number.isSafeInteger(raw.coins)&&raw.coins>=0?raw.coins:8};
 }

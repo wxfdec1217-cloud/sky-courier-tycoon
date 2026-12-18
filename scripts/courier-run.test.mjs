@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COURIER_SAVE, advanceRide, defaultLook, endDay, handOver, loadCourier,
+  COURIER_SAVE, advanceRide, defaultLook, endDay, handOver, loadCourier,normalizeCourierName,
   outfitFor, payCourier, setScenery, startRide, upgradeGarden,
 } from '../src/story/courierRun.mjs';
 import {buyDeliveryItem, selectDeliveryOutfit} from '../src/story/delivery.mjs';
@@ -50,6 +50,16 @@ test('new couriers confirm their appearance once, then resume it from their own 
   const bad = loadCourier({...state, look: {hair: 'red', face: 99, unknown: 2}, coins: -1});
   assert.deepEqual(bad.look, defaultLook);
   assert.equal(bad.coins, 8);
+});
+
+test('courier names survive saving; older saves still open and long or control names are normalized', () => {
+  assert.equal(loadCourier({version:1,created:true}).name,'');
+  const state=loadCourier();
+  state.name=normalizeCourierName('  星野邮差  ');
+  assert.equal(reload(state).name,'星野邮差');
+  assert.equal(normalizeCourierName('云\u202e端\u0000'), '云端');
+  assert.equal(Array.from(normalizeCourierName('飞马'.repeat(20))).length,16);
+  assert.equal(loadCourier({version:1,name:42}).name,'');
 });
 
 test('a stocked order uses its supplies once and a reload returns interrupted cargo once', () => {
