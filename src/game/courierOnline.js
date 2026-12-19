@@ -602,7 +602,7 @@ function friendlyError(error,fallback){
 }
 
 export function createCourierOnline({getPose,getName,onPeers,onStatus=()=>{},notify=()=>{},onChat=()=>{},
-  onJoin=()=>{},onLeave=()=>{},onRoomState=()=>{},onClose=()=>{}}){
+  onJoin=()=>{},onLeave=()=>{},onRoomState=()=>{},onClose=()=>{},onBeforeLeave=()=>{}}){
   const dialog=document.createElement('dialog');
   dialog.id='courier-online';dialog.className='online-room';
   dialog.setAttribute('aria-labelledby','online-title');
@@ -854,7 +854,13 @@ export function createCourierOnline({getPose,getName,onPeers,onStatus=()=>{},not
   }
   function leave(text='已退出房间，房间存档已保留。',interactive=true){
     const previous=transport;
-    if(previous)recordHistory(snapshot);
+    if(previous){
+      // Save the current personal room state before the transport is closed.
+      // This also covers reloads and pagehide, where onLeave is intentionally
+      // skipped and the caller otherwise has no save hook.
+      try{onBeforeLeave();}catch{}
+      recordHistory(snapshot);
+    }
     if(previous&&interactive)onLeave();
     personalQueue?.flush();personalQueue=null;
     historyQueue?.flush();
@@ -908,7 +914,7 @@ export function createCourierOnline({getPose,getName,onPeers,onStatus=()=>{},not
       if(!snapshot)throw new Error('房间存档尚未载入，请重新加入。');
       activeIdentity=identity;activeCreated=creating||!!entry?.created||!!remembered?.created;
       joining=true;
-      onJoin({mode,code,identity,name,roomState:snapshot,personalSave});
+      onJoin({mode,code,identity,name,creating,roomState:snapshot,personalSave});
       joined=true;
       if(!snapshot.pending)cacheWorld(mode,wanted,normalizeRoomWorld(snapshot));
       recordHistory(snapshot);

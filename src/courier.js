@@ -122,21 +122,23 @@ const online=createCourierOnline({
   onRoomState:receiveRoomState,
   onLeave:leaveRoom,
   onClose:closeRoomLobby,
+  onBeforeLeave:()=>{if(roomSession)save();},
   notify
 });
 function roomSpawnIndex(snapshot){
   return Math.max(0,snapshot.participants?.findIndex(member=>member.id===snapshot.selfId)??0);
 }
-function joinRoom({mode,code,identity,roomState,personalSave,name}){
+function joinRoom({mode,code,identity,roomState,personalSave,name,creating=false}){
   const fromTitle=!!lobbySolo;
   const solo=lobbySolo||structuredClone(state),character={name:name||state.name||'小邮差',look:state.look,created:true};
+  const needsCustomization=Boolean(creating);
   lobbySolo=null;
   let next;
   try{next=loadRoomPlayer(localStorage,mode,code,identity,character,roomState,personalSave);}
   catch{next=loadRoomPlayer(null,mode,code,identity,character,roomState,personalSave);}
   replaceCourierState(state,next);
   state.created=true;
-  roomSession={mode,code,identity,solo,fromTitle,house:getRoomHouse(state)};
+  roomSession={mode,code,identity,solo,fromTitle,needsCustomization,house:getRoomHouse(state)};
   roomSnapshot=roomState;
   ride=null;keys.clear();houseShopping=false;
   state.place='home';
@@ -296,6 +298,10 @@ function leaveRoom(){
 function closeRoomLobby(){
   if(!roomSession&&lobbySolo)restoreSolo(lobbySolo,true);
   keys.clear();previous=performance.now();
+  if(roomSession?.needsCustomization){
+    roomSession.needsCustomization=false;
+    panels.show('closet');
+  }
 }
 const decor=createDecorPanel({
   state,
