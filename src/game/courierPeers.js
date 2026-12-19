@@ -145,25 +145,41 @@ function disposeVisual(root){
   root.clear();
 }
 
+export function createCourierChatBubble(name,text,mine=false){
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  const body=String(text||'');
+  ctx.font='20px "Microsoft YaHei",sans-serif';
+  const words=Array.from(body),lines=[];let line='';
+  for(const char of words){
+    const next=line+char;
+    if(line&&ctx.measureText(next).width>330){lines.push(line);line=char;}else line=next;
+  }
+  lines.push(line||' ');
+  const width=THREE.MathUtils.clamp(Math.ceil(Math.max(...lines.map(value=>ctx.measureText(value).width+32)))+18,130,430);
+  const height=22+lines.length*25;
+  canvas.width=width*2;canvas.height=height*2;ctx.scale(2,2);
+  ctx.beginPath();ctx.roundRect(3,3,width-6,height-10,14);ctx.fillStyle=mine?'rgba(19,73,69,.97)':'rgba(20,56,60,.97)';ctx.fill();
+  ctx.strokeStyle=mine?'#8fe5cf':'#d9be83';ctx.lineWidth=2;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(width*.19,height-10);ctx.lineTo(width*.24,height+7);ctx.lineTo(width*.30,height-10);ctx.fillStyle=mine?'rgba(19,73,69,.97)':'rgba(20,56,60,.97)';ctx.fill();
+  ctx.font='20px "Microsoft YaHei",sans-serif';ctx.textBaseline='middle';ctx.fillStyle='#fff4d9';lines.forEach((value,index)=>ctx.fillText(value,16,26+index*25));
+  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
+  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map,transparent:true,depthWrite:false,fog:false,toneMapped:false}));
+  sprite.userData.width=width/height*.24;sprite.userData.height=.24;sprite.scale.set(sprite.userData.width,sprite.userData.height,1);sprite.renderOrder=3;
+  return sprite;
+}
+
 function nameBadge(name){
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-  ctx.font='bold 26px "Microsoft YaHei",sans-serif';
-  canvas.width=THREE.MathUtils.clamp(Math.ceil(ctx.measureText(name).width)+74,134,512);
-  canvas.height=62;
-  ctx.beginPath();
-  ctx.roundRect(2,2,canvas.width-4,canvas.height-4,16);
-  ctx.fillStyle='rgba(20,56,60,.95)';
-  ctx.fill();
-  ctx.strokeStyle='#d9be83';
-  ctx.lineWidth=2;
-  ctx.stroke();
+  ctx.font='bold 24px "Microsoft YaHei",sans-serif';
+  canvas.width=THREE.MathUtils.clamp(Math.ceil(ctx.measureText(name).width)+20,74,420);
+  canvas.height=38;
   ctx.font='bold 24px "Microsoft YaHei",sans-serif';
   ctx.textBaseline='middle';
-  ctx.fillStyle='#92ded2';
-  ctx.textAlign='left';
-  ctx.fillText('✦',14,32);
-  ctx.fillStyle='#fff4d9';
-  ctx.fillText(name,43,32,canvas.width-53);
+  ctx.textAlign='center';
+  ctx.shadowColor='rgba(8,35,35,.72)';
+  ctx.shadowBlur=5;
+  ctx.fillStyle='rgba(20,56,60,.97)';
+  ctx.fillText(name,canvas.width/2,19,canvas.width-10);
   const map=new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace;
   const sprite=new THREE.Sprite(new THREE.SpriteMaterial({
@@ -203,6 +219,7 @@ export function advancePeerEmote(previous,next,step){
 // a differently oriented flight scene while approaching the same island.
 export function createCourierPeers(scene,project,walk){
   const entries=new Map();
+  const pendingChat=new Map();
   let activeScene=scene;
   function remove(id,entry){
     if(entry.model)disposeVisual(entry.model);
@@ -223,7 +240,7 @@ export function createCourierPeers(scene,project,walk){
       const name=normalizeCourierName(peer.name)||'小镇邮差';
       let entry=entries.get(peer.id);
       if(!entry){
-        entry={name,target:pose,current:null,root:null,model:null,actor:null,saddle:null,badge:null,emote:null,
+        entry={name,target:pose,current:null,root:null,model:null,actor:null,saddle:null,badge:null,bubble:null,bubbleUntil:0,emote:null,
           offset:new THREE.Vector3(),
           lookKey:'',badgeName:'',mounted:false,lastBuild:-Infinity};
         entries.set(peer.id,entry);
@@ -257,6 +274,8 @@ export function createCourierPeers(scene,project,walk){
       entry.badgeName=entry.name;
       entry.root.add(entry.badge);
     }
+    const pending=pendingChat.get(entry.id);
+    if(pending){pendingChat.delete(entry.id);setChat(pending);}
     if(pose.mounted&&!entry.saddle){
       entry.saddle=createCourierRide(entry.actor);
       entry.model.add(entry.saddle.root);
@@ -343,12 +362,34 @@ export function createCourierPeers(scene,project,walk){
       }
       const scale=THREE.MathUtils.clamp(distance/10,1,3);
       entry.badge.visible=!pose.sleeping;
+      if(entry.bubble){
+        entry.bubble.visible=!pose.sleeping&&performance.now()<entry.bubbleUntil;
+        entry.bubble.position.set(0,pose.mounted?4.22:2.52,0);
+      }
       if(!pose.sleeping)entry.badge.position.set(0,entry.mounted?3.43:2.2+(entry.emote?.id==='sit'?entry.actor.userData.body.position.y-.06:0),0);
       entry.badge.scale.set(entry.badge.userData.width*scale,.36*scale,1);
     }
   }
+  function setChat(message){
+    if(typeof message?.id!=='string')return;
+    const entry=entries.get(message.id);
+    if(!entry){pendingChat.set(message.id,message);return;}
+    entry.bubble?.removeFromParent();
+    entry.bubble?.material?.map?.dispose();entry.bubble?.material?.dispose();
+    entry.bubble=createCourierChatBubble(message.name,message.text,!!message.mine);
+    entry.bubbleUntil=performance.now()+6500;
+    entry.root.add(entry.bubble);
+  }
+  function clearChat(){
+    pendingChat.clear();
+    for(const entry of entries.values()){
+      entry.bubble?.removeFromParent();
+      entry.bubble?.material?.map?.dispose();entry.bubble?.material?.dispose();
+      entry.bubble=null;entry.bubbleUntil=0;
+    }
+  }
   const visible=entry=>entry.root?.visible&&entry.root.parent===activeScene;
-  return {setPeers,update,dispose(){setPeers([]);},
+  return {setPeers,setChat,clearChat,update,dispose(){setPeers([]);clearChat();},
     get size(){return entries.size;},
     get visibleCount(){return [...entries.values()].filter(visible).length;},
     get visibleSleepingCount(){return [...entries.values()].filter(entry=>visible(entry)&&entry.renderedSleeping).length;},

@@ -30,11 +30,12 @@ function flight(x=7){
   };
 }
 function player(name){
-  const view={peers:[],members:[],x:7,room:null};
+  const view={peers:[],members:[],chat:[],x:7,room:null};
   return Object.assign(view,{
     getName:()=>name,getPose:()=>flight(view.x),
     onPeers:peers=>{view.peers=peers;},
     onMembers:members=>{view.members=members;},
+    onChat:message=>view.chat.push(message),
     onMessage:()=>{},
     onRoomState:room=>{view.room=room;},
   });
@@ -209,6 +210,38 @@ test('Two local BroadcastChannel peers discover each other, sync position and re
   }
 });
 
+test('Local chat is confined to the current room, echoes once and stops on leave',async()=>{
+  const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%899999);
+  const host=player('甲'),guest=player('乙'),other=player('丙');
+  const a=await createLocalSync(code,true,host);
+  let b,c;
+  try{
+    c=await createLocalSync(String(Number(code)+1),true,other);
+    b=await createLocalSync(code,false,guest);
+    await until(()=>host.members.length===1&&guest.members.length===1,'Missing local roommate');
+    assert.equal(b.sendChat('  \t\n '),false);
+    assert.equal(b.sendChat('字'.repeat(161)),false);
+    const greeting='一起去送信吗？📮';
+    assert.equal(b.sendChat(greeting),true);
+    await until(()=>host.chat.length>0,'Guest chat did not arrive');
+    const reply='🌙'.repeat(160);
+    assert.equal(a.sendChat(reply),true);
+    await until(()=>guest.chat.length>=2,'Host chat did not arrive');
+    const messages=[
+      {id:guest.room.selfId,name:'乙',text:greeting,mine:false},
+      {id:host.room.selfId,name:'甲',text:reply,mine:true},
+    ];
+    assert.deepEqual(host.chat,messages);
+    assert.deepEqual(guest.chat,messages.map(m=>({...m,mine:!m.mine})));
+    assert.deepEqual(other.chat,[]);
+    b.leave();
+    assert.equal(b.sendChat('已经离开'),false);
+    assert.equal(guest.chat.length,2);
+  }finally{
+    b?.leave();c?.leave();a.leave();
+  }
+});
+
 function mockNetwork(){
   const rooms=new Map();
   return {
@@ -223,6 +256,15 @@ function mockNetwork(){
           assert.equal(hz,15);
           room.tick=fn;
           return {stop(){room.tick=null;}};
+        },
+        reliable:[],
+        send(msg){
+          room.reliable.push(structuredClone(msg));
+          for(const peer of rooms.values())if(peer!==room)peer.receive?.(structuredClone(msg),id);
+        },
+        sendToHost(msg){
+          room.reliable.push(structuredClone(msg));
+          rooms.get(room.hostId)?.receive?.(structuredClone(msg),id);
         },
         sendRealtime(msg){
           for(const peer of rooms.values())if(peer!==room)peer.receive?.(structuredClone(msg),id);
@@ -248,6 +290,43 @@ function mockNetwork(){
     },
   };
 }
+
+test('Room chat uses reliable host relay, validates the sender and survives a host change',()=>{
+  const net=mockNetwork();
+  const a=net.create('A',true),b=net.create('B',false),c=net.create('C',false);
+  const host=player('甲'),guest=player('乙'),third=player('丙');
+  const ta=createVibeSync(a,host),tb=createVibeSync(b,guest),tc=createVibeSync(c,third);
+  try{
+    b.tick();c.tick();a.tick();
+    assert.equal(tb.sendChat('   '),false);
+    assert.equal(tb.sendChat('📮'.repeat(161)),false);
+    const text='我在风铃街市等你！';
+    assert.equal(tb.sendChat(text),true);
+    const request=b.reliable.find(msg=>msg.t==='chat-send');
+    const relay=a.reliable.find(msg=>msg.t==='chat');
+    assert.ok(request&&relay,'Guest messages must travel over both reliable channels');
+    assert.equal(relay.id,'B');assert.equal(relay.name,'乙');
+    a.receive(request,'B');
+    a.receive({...request,n:request.n+1},'outsider');
+    c.receive({...relay,n:relay.n+1},'B');
+    c.receive(relay,'A');
+    for(const viewer of [host,guest,third]){
+      assert.deepEqual(viewer.chat,[{id:'B',name:'乙',text,mine:viewer===guest}]);
+    }
+    // A client cannot choose another participant's identity in its request.
+    a.receive({...request,n:1,id:'B',name:'乙',text:'出发啦'},'C');
+    assert.deepEqual(guest.chat.at(-1),{id:'C',name:'丙',text:'出发啦',mine:false});
+    net.migrate('B');a.tick();c.tick();b.tick();
+    assert.equal(ta.sendChat('我到了'),true);
+    assert.deepEqual(third.chat.at(-1),{id:'A',name:'甲',text:'我到了',mine:false});
+    assert.equal(third.chat.length,3);
+    ta.leave();
+    assert.equal(ta.sendChat('已离开'),false);
+    assert.equal(third.chat.length,3);
+  }finally{
+    ta.leave();tb.leave();tc.leave();
+  }
+});
 
 test('SDK state-sync sends poses to the host, relays validated snapshots, and continues after host migration',()=>{
   const net=mockNetwork();

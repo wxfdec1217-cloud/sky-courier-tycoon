@@ -9,6 +9,7 @@ import {createWorld} from './game/courierWorld.js';
 import {makePanels} from './game/courierPanels.js';
 import {createStartScreen} from './game/courierStart.js';
 import {createCourierOnline} from './game/courierOnline.js';
+import {createCourierChat} from './game/courierChat.js';
 import {createDecorPanel} from './game/courierDecorPanel.js';
 import {createEmotePanel} from './game/courierEmotePanel.js';
 import './courier.css';
@@ -110,10 +111,12 @@ const panels=makePanels({state,
   },
   onExplore(){world.explore();ride=null;},
 });
+const chat=createCourierChat({send:text=>online.sendChat(text),clearKeys:()=>keys.clear()});
 const online=createCourierOnline({
   getPose:()=>startScreen.active||!world||!roomSession?null:world.getNetworkPose(),
   getName:()=>state.name||'小邮差',
   onPeers:peers=>world?.setNetworkPeers(peers),
+  onChat:entry=>{chat.receive(entry);world?.showNetworkChat(entry);},
   onStatus:()=>{},
   onJoin:joinRoom,
   onRoomState:receiveRoomState,
@@ -282,6 +285,8 @@ function restoreSolo(solo,returnToTitle=false){
   if(returnToTitle||!state.created)startScreen.show();
 }
 function leaveRoom(){
+  chat.reset();
+  world.clearNetworkChat();
   if(!roomSession)return;
   const {solo,fromTitle}=roomSession;
   persistRoomPlayer();
@@ -441,6 +446,10 @@ $('pause').onclick=()=>show('pause');
 document.querySelectorAll('[data-page]').forEach(btn=>btn.onclick=()=>show(btn.dataset.page));
 const pages={KeyL:'orders',KeyM:'map',KeyT:'map',KeyB:'bag',KeyC:'closet',KeyN:'online',KeyH:'decor',KeyG:'emotes'};
 addEventListener('keydown',e=>{
+  if(chat.typing||e.isComposing||e.keyCode===229)return;
+  if(chat.visible&&(e.code==='Enter'||e.code==='NumpadEnter')&&!e.repeat&&!e.target.closest?.('button, input, select, textarea')){
+    e.preventDefault();chat.open();return;
+  }
   if(waitingForSleep&&e.code==='Escape'&&!changing){e.preventDefault();cancelRoomSleep();return;}
   if(e.isComposing||changing||startScreen.active||online.active||savePanel.open||decor.active||emotes.active||waitingForSleep||!world)return;
   if(panels.page){
@@ -468,6 +477,7 @@ function target(point,name,height){
 function updateHUD(){
   const flying=ride&&!ride.finished,m=world.mode;
   const hidden=controlsBlocked();
+  chat.update(!!roomSession&&(!hidden||waitingForSleep&&!changing),online.status.count,waitingForSleep);
   const trip=!!flying&&!hidden;
   $('compass').hidden=hidden;
   if(!hidden)radar(world,ride,performance.now());

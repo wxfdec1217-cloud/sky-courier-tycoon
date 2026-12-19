@@ -9,6 +9,7 @@
 [Vibe Hub 在线试玩](https://gamesvibe.app/play/eIUpait27Yx0v5nvYj-ha)。也可直接用支持 WebGL 的桌面浏览器打开 `index.html`，或访问 [GitHub Pages](https://wxfdec1217-cloud.github.io/sky-courier-tycoon/)。
 
 - L 查看订单，M 航图，B 背包及收集清单，C 衣橱，N 好友房间，G 人物动作。
+- 联机时点左下角「房间聊天」或按 Enter 开始打字，再按 Enter 发送，Esc 收起。每条最多 160 个字，收起时会提示新消息。仅当前房间的在线玩家可见，离开房间后清空，不写入存档。
 - 进入自己的小屋后按 H 装修。把家具从左侧家具背包拖入房间，拖动时按 R 旋转，拖回背包收纳。可免费切换整体风格，新的家具与扩建在风铃街市橡木家具店购买。
 - 地面可以挥手、跳舞、鞠躬、坐下或欢呼，移动时结束动作。好友房间同步角色动作。
 - WASD 移动或操控飞马，空格上升、Q 下降、Shift 冲刺、F 辅助对准航向。

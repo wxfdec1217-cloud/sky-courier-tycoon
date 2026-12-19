@@ -21,7 +21,7 @@ import {hitsObstacle} from './collision.js';
 import {outfitFor,START_Z} from '../story/courierRun.mjs';
 import {EMOTES,playCourierEmote,resetCourierEmote} from './courierEmotes.js';
 import {setFurnitureOption} from '../story/courierDecor.mjs';
-import {createCourierPeers,COURIER_SLEEP_PITCH,poseSleepingCourier,wakeSleepingCourier} from './courierPeers.js';
+import {createCourierPeers,createCourierChatBubble,COURIER_SLEEP_PITCH,poseSleepingCourier,wakeSleepingCourier} from './courierPeers.js';
 
 const v=(...p)=>new THREE.Vector3(...p);
 const smooth=THREE.MathUtils.smoothstep;
@@ -100,9 +100,25 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   let currentEmote=null;
   let sleeping=null,roomOccupancy=1;
   let networkSpeed=0,networkClock=0;
+  let localBubble=null,localBubbleUntil=0;
   let roomSpawnIndex;
   const roommateSpawns=[[-.68,1.75],[.68,1.75],[-.12,.9],[.92,.9]];
   const peers=createCourierPeers(scene,projectNetworkPose,walk);
+  function showNetworkChat(message){
+    if(!message?.id)return;
+    if(message.mine){
+      localBubble?.removeFromParent();
+      localBubble?.material?.map?.dispose();localBubble?.material?.dispose();
+      localBubble=createCourierChatBubble(message.name,message.text,true);
+      localBubbleUntil=performance.now()+6500;
+      player.add(localBubble);localBubble.position.set(0,player.parent===horse?3.45:2.18,0);
+    }else peers.setChat(message);
+  }
+  function clearNetworkChat(){
+    localBubble?.removeFromParent();
+    localBubble?.material?.map?.dispose();localBubble?.material?.dispose();
+    localBubble=null;localBubbleUntil=0;peers.clearChat();
+  }
 
   function getNetworkPose(){
     if(preview)return null;
@@ -661,6 +677,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     peers.update(Math.min(.1,dt),networkClock,cam,{
       position:actor.position,yaw:actor.rotation.y,mounted,sleeping:!!sleeping,canPlacePeer:inside?canMove:null,
     },renderScene);
+    if(localBubble)localBubble.visible=performance.now()<localBubbleUntil&&!sleeping;
     canvas.dataset.peerCount=String(peers.size);
     canvas.dataset.peerVisible=String(peers.visibleCount);
     canvas.dataset.peerRoomVisible=String(inside?peers.visibleCount:0);
@@ -704,7 +721,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     }else renderer.render(scene,cam);
   }
   return {canvas,player,horse,yard,room,orbit,goHome,showLook,hideLook,begin,draw,explore,visit,moveTo,ready,
-    getNetworkPose,setNetworkPeers:peers.setPeers,showDecor,hideDecor,rotateDecor,playEmote,applyProfile,setSleeping,setRoomOccupancy,
+    getNetworkPose,setNetworkPeers:peers.setPeers,showNetworkChat,clearNetworkChat,showDecor,hideDecor,rotateDecor,playEmote,applyProfile,setSleeping,setRoomOccupancy,
     pickDecorFurniture,beginDecorDrag,previewDecorDrag,rotateDecorDrag,hideDecorGhost,clearDecorDrag,finishDecorDrag,
     retarget:navigate,
     get location(){return location;},get place(){return place;},

@@ -109,6 +109,29 @@
   <div id="target" hidden></div>
   <button id="action" hidden></button>
   <div id="hints" hidden></div>
+  <section id="room-chat" aria-label="房间聊天" hidden>
+    <button id="chat-preview" type="button" hidden></button>
+    <button id="chat-open" type="button" aria-controls="chat-panel" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <path d="M6 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4zM7 9h10M7 13h6"/>
+      </svg>
+      房间聊天 <kbd>Enter</kbd><span id="chat-unread" aria-live="polite" hidden></span>
+    </button>
+    <div id="chat-panel" hidden>
+      <div class="chat-heading">
+        <strong>房间聊天</strong><span id="chat-count"></span>
+        <button id="chat-close" type="button" aria-label="收起聊天" title="收起聊天 (Esc)">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div id="chat-log" role="log" aria-label="房间消息" aria-live="polite" aria-relevant="additions" tabindex="0"></div>
+      <div id="chat-note" role="status"></div>
+      <form id="chat-form" autocomplete="off">
+        <input id="chat-input" type="text" enterkeyhint="send" maxlength="320" aria-label="发给房间里的伙伴" aria-describedby="chat-note" placeholder="和伙伴说点什么…" spellcheck="false">
+        <button id="chat-send" type="submit" disabled>发送</button>
+      </form>
+    </div>
+  </section>
   <div id="feedback" role="status"></div>
   <div id="warning" hidden>浏览器未允许本地存档，本次进度仅在当前窗口保留。</div>
   <dialog id="panel" aria-labelledby="panel-title"></dialog>

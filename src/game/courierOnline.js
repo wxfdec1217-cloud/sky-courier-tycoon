@@ -18,6 +18,59 @@ const validCode=code=>typeof code==='string'&&/^\d{6}$/.test(code);
 const roomId=code=>'courier-'+code;
 const now=()=>performance.now();
 const safeName=value=>normalizeCourierName(typeof value==='string'?value.slice(0,64):'')||'小邮差';
+export const CHAT_LIMIT=160;
+function chatText(value){
+  if(typeof value!=='string'||value.length>CHAT_LIMIT*2)return '';
+  const text=value.replace(/[\t\n\r\u2028\u2029]+/gu,' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u202a-\u202e\u2066-\u2069]/gu,'').trim();
+  return Array.from(text).length<=CHAT_LIMIT?text:'';
+}
+
+// Chat has its own reliable sequence. Never put messages in a pose, world
+// checkpoint or player save. Only the host assigns names to guest messages.
+function roomChat(self,members,callbacks,hostId,sendToHost,broadcast){
+  let sequence=0;
+  const seen=new Map(),outbox=[];
+  function accept(id,name,packet,relay){
+    const text=chatText(packet.text),n=packet.n;
+    if(!text||!validId(id)||typeof name!=='string'||!validSequence(n)||n===0)return false;
+    const previous=seen.get(id);
+    if(previous&&n<=previous.n)return false;
+    const time=now(),recent=(previous?.recent||[]).filter(at=>time-at<3000);
+    if(relay&&recent.length>=6)return false;
+    const sender=safeName(name);
+    if(relay){
+      try{broadcast({v:VERSION,t:'chat',id,name:sender,n,text});}catch{return false;}
+    }
+    // Bound inactive senders even when a client only observes host snapshots.
+    seen.delete(id);
+    if(seen.size>=MAX_PLAYERS*2)seen.delete(seen.keys().next().value);
+    seen.set(id,{n,recent:[...recent.slice(-5),time]});
+    callbacks.onChat?.({id,name:sender,text,mine:id===self});
+    return true;
+  }
+  function receive(packet,from){
+    if(!object(packet)||packet.v!==VERSION)return;
+    if(hostId()===self&&packet.t==='chat-send'){
+      const member=members.get(from);
+      if(member)accept(from,member.name,packet,true);
+    }else if(hostId()!==self&&from===hostId()&&packet.t==='chat'){
+      accept(packet.id,packet.name,packet,false);
+    }
+  }
+  function send(text){
+    text=chatText(text);
+    const host=hostId(),time=now();
+    if(!text||!host)return false;
+    while(outbox.length&&time-outbox[0]>=3000)outbox.shift();
+    if(outbox.length>=6)return false;
+    outbox.push(time);
+    const packet={v:VERSION,t:'chat-send',n:++sequence,text};
+    if(host===self)return accept(self,callbacks.getName(),packet,true);
+    try{sendToHost(packet);return true;}catch{return false;}
+  }
+  return {send,receive,forget:id=>seen.delete(id)};
+}
 function randomCode(){
   const random=new Uint32Array(1);
   globalThis.crypto.getRandomValues(random);
@@ -222,6 +275,8 @@ export function createVibeSync(room,callbacks,initialWorld=null){
   let active=true,sequence=0,snapshotSequence=0,lastSnapshot=-1,lastHost=room.hostId;
   let remoteSnapshot=[],ticker,lastSnapshotAt=now(),errorAt=0;
   const connected=new Set();
+  const chat=roomChat(self,members,callbacks,()=>room.isHost?self:room.hostId,
+    packet=>room.sendToHost(packet),packet=>room.send(packet));
   const publish=()=>emitPeers(room.isHost?[...members.values()]:remoteSnapshot,self,callbacks);
   function sendReliable(message){
     try{(room.send||room.sendRealtime).call(room,message);}catch{}
@@ -264,6 +319,7 @@ export function createVibeSync(room,callbacks,initialWorld=null){
   room.onPeer(event=>{
     if(!active)return;
     if(event.type==='leave'){
+      chat.forget(event.id);
       connected.delete(event.id);
       members.delete(event.id);
       remoteSnapshot=remoteSnapshot.filter(item=>item.id!==event.id);
@@ -281,6 +337,7 @@ export function createVibeSync(room,callbacks,initialWorld=null){
   });
   room.onMessage((message,from)=>{
     if(!active||!validId(from)||from===self||!object(message)||message.v!==VERSION)return;
+    if(message.t==='chat'||message.t==='chat-send'){chat.receive(message,from);return;}
     if(room.isHost&&message.t==='world-action'){
       world.receiveAction(from,message.command);return;
     }
@@ -345,6 +402,7 @@ export function createVibeSync(room,callbacks,initialWorld=null){
   tick();
   return {
     update(){},
+    sendChat:text=>active&&chat.send(text),
     get roomState(){return world.snapshot;},
     requestSleep:world.requestSleep,cancelSleep:world.cancelSleep,submitShared:world.submitShared,
     leave(){
@@ -377,6 +435,8 @@ export async function createLocalSync(code,creating,callbacks){
     channel.postMessage({v:VERSION,t:type,n:++sequence,...profile(self,callbacks.getName,callbacks.getPose),
       startedAt,to,leader,localProfile,...extra});
   }
+  const chat=roomChat(self,members,callbacks,()=>leader,
+    packet=>send('chat-packet',leader,{packet}),packet=>send('chat-packet',null,{packet}));
   const world=createRoomWorldSession({self,
     sendAction(command){if(leader)send('world-action',leader,{command});},
     broadcast(payload){send('world',null,{payload});},
@@ -406,9 +466,14 @@ export async function createLocalSync(code,creating,callbacks){
     if(msg.t==='full'){if(!accepted)full=true;return;}
     if(msg.t==='duplicate'){if(!accepted)duplicate=true;return;}
     if(msg.t==='bye'){
+      chat.forget(msg.id);
       if(msg.id===leader&&!world.isHost)world.receiveState(msg.payload);
       members.delete(msg.id);if(msg.id===leader)leader=null;
       elect();publish();return;
+    }
+    if(msg.t==='chat-packet'){
+      if(accepted)chat.receive(msg.packet,msg.id);
+      return;
     }
     if(msg.t==='world-action'){
       if(world.isHost)world.receiveAction(msg.id,msg.command);return;
@@ -473,7 +538,7 @@ export async function createLocalSync(code,creating,callbacks){
   }
   // The low-rate fallback keeps a background tab discoverable when rAF stops.
   timer=setInterval(()=>tick(),1000);
-  return {update:tick,get roomState(){return world.snapshot;},
+  return {update:tick,sendChat:text=>active&&accepted&&chat.send(text),get roomState(){return world.snapshot;},
     requestSleep:world.requestSleep,cancelSleep:world.cancelSleep,submitShared:world.submitShared,leave(){
     if(!active)return;
     world.checkpoint();
@@ -536,7 +601,7 @@ function friendlyError(error,fallback){
   return fallback;
 }
 
-export function createCourierOnline({getPose,getName,onPeers,onStatus=()=>{},notify=()=>{},
+export function createCourierOnline({getPose,getName,onPeers,onStatus=()=>{},notify=()=>{},onChat=()=>{},
   onJoin=()=>{},onLeave=()=>{},onRoomState=()=>{},onClose=()=>{}}){
   const dialog=document.createElement('dialog');
   dialog.id='courier-online';dialog.className='online-room';
@@ -814,7 +879,7 @@ export function createCourierOnline({getPose,getName,onPeers,onStatus=()=>{},not
     let joined=false,received=null,lastCached=-Infinity,cachedRevision=-1;
     const callbacks={getPose,getName:()=>joined?getName():name,onPeers,onMembers(next){
       members=next;updateStatus();
-    },onMessage:note,onRoomState(next){
+    },onMessage:note,onChat(entry){if(joined&&transport===connection)onChat(entry);},onRoomState(next){
       received=next;
       if(!joined)return;
       snapshot=next;onRoomState(next);updateStatus();
@@ -912,6 +977,7 @@ export function createCourierOnline({getPose,getName,onPeers,onStatus=()=>{},not
       if(mode==='network'&&client)void prepareHistory();
     },
     close,leave,
+    sendChat(text){return transport?.sendChat(text)||false;},
     update(time){transport?.update(time);},
     requestSleep(){return transport?.requestSleep()||false;},
     cancelSleep(){return transport?.cancelSleep()||false;},
