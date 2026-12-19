@@ -11,11 +11,12 @@ const server=await createServer({
   server:{middlewareMode:true,watch:null,hmr:false},
 });
 after(()=>server.close());
-const {sanitizeNetworkPose,createLocalSync,createVibeSync}=await server.ssrLoadModule('/src/game/courierOnline.js');
+const {sanitizeNetworkPose,createLocalSync,createVibeSync,mergeRoomHistory}=await server.ssrLoadModule('/src/game/courierOnline.js');
+const {createRoomWorldSession,ROOM_START_MINUTE,ROOM_END_MINUTE,ROOM_SLEEP_MS}=await server.ssrLoadModule('/src/story/courierRoomState.mjs');
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function until(check,message){
-  const deadline=performance.now()+4000;
+async function until(check,message,timeout=4000){
+  const deadline=performance.now()+timeout;
   while(performance.now()<deadline){
     if(check())return;
     await wait(20);
@@ -29,12 +30,13 @@ function flight(x=7){
   };
 }
 function player(name){
-  const view={peers:[],members:[],x:7};
+  const view={peers:[],members:[],x:7,room:null};
   return Object.assign(view,{
     getName:()=>name,getPose:()=>flight(view.x),
     onPeers:peers=>{view.peers=peers;},
     onMembers:members=>{view.members=members;},
     onMessage:()=>{},
+    onRoomState:room=>{view.room=room;},
   });
 }
 
@@ -57,6 +59,125 @@ test('Network poses retain the actual flight and arrival state, while malformed 
   const limited=sanitizeNetworkPose({...flight(),air:50,speed:500,pitch:50,lean:-50});
   assert.equal(limited.air,1);assert.equal(limited.speed,48);
   assert.equal(limited.pitch,.8);assert.equal(limited.lean,-1);
+  const bed=sanitizeNetworkPose({...flight(),space:'room:home',mounted:false,sleeping:true,emote:{id:'wave',elapsed:0}});
+  assert.equal(bed.sleeping,true);assert.equal(bed.emote,null);
+  assert.equal(sanitizeNetworkPose({...flight(),sleeping:true}).sleeping,false);
+});
+
+test('The room host synchronizes time and advances only when every member confirms sleep',()=>{
+  const records=[{id:'A',name:'甲'},{id:'B',name:'乙'}];
+  const checkpoints=[];
+  let a,b;
+  a=createRoomWorldSession({self:'A',sendAction(){},broadcast:payload=>b.receiveState(payload),
+    onCheckpoint:state=>checkpoints.push(structuredClone(state))});
+  b=createRoomWorldSession({self:'B',sendAction:command=>a.receiveAction('B',command),broadcast(){}});
+  a.activateHost(null,records,1000);
+  assert.equal(a.snapshot.day,1);
+  assert.equal(b.snapshot.minute,ROOM_START_MINUTE);
+  a.tick(6000);b.receiveState(a.payload());
+  assert.equal(a.snapshot.minute,ROOM_START_MINUTE+5);
+  assert.equal(b.snapshot.minute,a.snapshot.minute);
+  a.tick(1e8);b.receiveState(a.payload());
+  assert.equal(b.snapshot.minute,ROOM_END_MINUTE);
+  assert.equal(a.requestSleep(),true);
+  assert.equal(a.snapshot.day,1);
+  assert.deepEqual(b.snapshot.sleeping,['A']);
+  assert.equal(b.requestSleep(),true);
+  assert.equal(a.snapshot.day,1);
+  assert.equal(b.snapshot.sleepTransition,true);
+  assert.deepEqual(b.snapshot.sleeping,['A','B']);
+  assert.equal(a.cancelSleep(),false);
+  a.tick(1e8+ROOM_SLEEP_MS-1);
+  assert.equal(a.snapshot.day,1);
+  a.tick(1e8+ROOM_SLEEP_MS);
+  assert.equal(a.snapshot.day,2);
+  assert.equal(b.snapshot.day,2);
+  assert.equal(b.snapshot.minute,ROOM_START_MINUTE);
+  assert.deepEqual(b.snapshot.sleeping,[]);
+  assert.equal(b.snapshot.sleepTransition,false);
+  assert.equal(checkpoints.at(-1).day,2);
+  // A duplicate reliable sleep message from the previous night is harmless.
+  assert.equal(a.receiveAction('B',{action:'sleep',ready:true,day:1,number:1}),false);
+  assert.equal(a.snapshot.day,2);
+  a.requestSleep();b.requestSleep();
+  assert.equal(a.snapshot.sleepTransition,true);
+  a.setParticipants(records.slice(0,1));
+  assert.deepEqual(a.snapshot.sleeping,[]);
+  assert.equal(a.snapshot.sleepTransition,false);
+  a.tick(1e8+2*ROOM_SLEEP_MS);
+  assert.equal(a.snapshot.day,2);
+});
+
+test('Room house commands merge independently and guest previews wait for authoritative acknowledgment',()=>{
+  const members=[{id:'A',name:'甲'},{id:'B',name:'乙'}];
+  let a,b,commands=[];
+  a=createRoomWorldSession({self:'A',sendAction(){},broadcast:payload=>b.receiveState(payload)});
+  b=createRoomWorldSession({self:'B',sendAction:command=>commands.push(command),broadcast(){}});
+  a.activateHost(null,members,0);
+  b.submitShared({furniture:['rug'],decor:{furniture:{rug:{style:2}}}});
+  assert.equal(b.snapshot.pending,true);
+  assert.deepEqual(b.snapshot.furniture,['rug']);
+  a.submitShared({houseLevel:1,furniture:['lamp'],decor:{theme:'sky'}});
+  assert.equal(b.snapshot.pending,true);
+  assert.deepEqual(b.snapshot.furniture,['lamp','rug']);
+  assert.equal(b.snapshot.decor.theme,'sky');
+  a.receiveAction('B',commands.shift());
+  assert.equal(b.snapshot.pending,false);
+  assert.equal(a.snapshot.houseLevel,1);
+  assert.deepEqual(a.snapshot.furniture,['lamp','rug']);
+  assert.equal(a.snapshot.decor.furniture.rug.style,2);
+  assert.equal(b.snapshot.revision,a.snapshot.revision);
+});
+
+test('Local room history preserves each player slot while network history merges by room number',()=>{
+  const first={code:'123456',identity:'local-first',name:'甲',day:2,minute:720,updatedAt:100,created:true};
+  const second={code:'123456',identity:'local-second',name:'乙',day:3,minute:600,updatedAt:200};
+  const third={code:'654321',identity:'local-first',name:'甲',day:1,minute:420,updatedAt:300};
+  const current=mergeRoomHistory('local',[first,second],[third,{...first,day:4,updatedAt:400,created:false}]);
+  assert.equal(current.length,3);
+  assert.deepEqual(current.map(entry=>entry.identity+':'+entry.code),['local-first:123456','local-first:654321','local-second:123456']);
+  assert.equal(current[0].created,true);
+  assert.equal(current[0].day,4);
+  const cloud=mergeRoomHistory('network',[{...first,identity:'account-a'}],[{...second,identity:'account-a'}]);
+  assert.equal(cloud.length,1);
+  assert.equal(cloud[0].day,3);
+  assert.equal(cloud[0].created,true);
+});
+
+test('Local roommates reload their shared checkpoint, preserving the day, furniture and common time',async()=>{
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const storage=new Map();
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),
+  }});
+  const random=new Uint32Array(1);crypto.getRandomValues(random);
+  const code=String(100000+random[0]%900000);
+  const first=player('甲'),second=player('乙');
+  let a,b,reopened;
+  try{
+    a=await createLocalSync(code,true,first);
+    b=await createLocalSync(code,false,second);
+    const tick=()=>{const time=performance.now();a.update(time);b.update(time);};
+    await until(()=>{tick();return first.room?.participants.length===2&&second.room?.participants.length===2;},'Room roster not synchronized');
+    a.submitShared({furniture:['rug'],decor:{theme:'forest'}});
+    a.requestSleep();
+    await until(()=>{tick();return second.room?.sleeping.length===1;},'Sleep vote was not shared');
+    assert.equal(first.room.day,1);
+    b.requestSleep();
+    await until(()=>{tick();return first.room.sleepTransition&&second.room.sleepTransition;},'Sleep transition not synchronized');
+    assert.equal(first.room.day,1);
+    await until(()=>{tick();return first.room.day===2&&second.room.day===2;},'Shared day never advanced',8000);
+    assert.equal(first.room.minute,second.room.minute);
+    b.leave();a.leave();
+    reopened=await createLocalSync(code,false,player('甲'));
+    assert.equal(reopened.roomState.day,2);
+    assert.equal(reopened.roomState.decor.theme,'forest');
+    assert.deepEqual(reopened.roomState.furniture,['rug']);
+    assert.deepEqual(reopened.roomState.sleeping,[]);
+  }finally{
+    reopened?.leave();b?.leave();a?.leave();
+    if(descriptor)Object.defineProperty(globalThis,'localStorage',descriptor);else delete globalThis.localStorage;
+  }
 });
 
 test('Two local BroadcastChannel peers discover each other, sync position and remove a departing peer',async()=>{

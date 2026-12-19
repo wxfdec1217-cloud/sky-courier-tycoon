@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {box, cylinder, sphere} from '../models.js';
 import {hitsObstacle} from './collision.js';
 
-export function makeIslandRoom({courier=false}={}){
+export function makeIslandRoom({courier=false,bedLayout=null}={}){
   const room = new THREE.Scene();
   room.background = new THREE.Color('#222538');
   const ambient=new THREE.HemisphereLight('#fff4e2','#9d8391',2.2);
@@ -45,13 +45,15 @@ export function makeIslandRoom({courier=false}={}){
   box(room,[1.46,.024,.38],[0,.025,2.53],'#805c46');
   box(roof,[6.4,.14,5.7],[0,3.18,0],'#af8461');
   for(const z of [-1.9,0,1.9])box(roof,[6.22,.17,.17],[0,3.04,z],'#805d4a');
-  box(room,[1.75,.21,2.55],[-1.95,.32,-.7],'#754a37');
-  box(room,[1.68,.21,2.43],[-1.95,.5,-.7],'#f5deba');
-  box(room,[1.73,.13,1.57],[-1.95,.64,-.36],'#759487');
-  box(room,[1.78,.056,.30],[-1.95,.73,.27],'#a2b59b');
-  box(room,[1.59,.16,.55],[-1.95,.67,-1.54],'#e8c894');
-  box(room,[1.8,.89,.175],[-1.95,.53,-2.02],'#8b5d40');
-  for(const x of [-2.67,-1.24])for(const z of [-1.73,.28])box(room,[.16,.28,.16],[x,.14,z],'#754a37');
+  if(!bedLayout){
+    box(room,[1.75,.21,2.55],[-1.95,.32,-.7],'#754a37');
+    box(room,[1.68,.21,2.43],[-1.95,.5,-.7],'#f5deba');
+    box(room,[1.73,.13,1.57],[-1.95,.64,-.36],'#759487');
+    box(room,[1.78,.056,.30],[-1.95,.73,.27],'#a2b59b');
+    box(room,[1.59,.16,.55],[-1.95,.67,-1.54],'#e8c894');
+    box(room,[1.8,.89,.175],[-1.95,.53,-2.02],'#8b5d40');
+    for(const x of [-2.67,-1.24])for(const z of [-1.73,.28])box(room,[.16,.28,.16],[x,.14,z],'#754a37');
+  }
   // The original mat can be covered or stored when a purchased carpet is laid.
   const starterRug=new THREE.Group();
   room.add(starterRug);
@@ -70,8 +72,9 @@ export function makeIslandRoom({courier=false}={}){
     box(room,[.28,.25+i%2*.055,.12],[2.69,.80,.19+i*.16],color);
   }
   for(const y of [1.44,1.49,1.54])box(room,[.67,.018,.39],[-2.35,y,-2.69],'#a27757');
-  const furniture=[{x:-1.95,z:-.7,w:.90,d:1.34},{x:1.85,z:-1.95,w:.71,d:.44},bookshelf];
-  const points={door:{x:0,z:2.56,y:1.52},bed:{x:-1.02,z:-.7,y:1.12},desk:{x:1.85,z:-1.38,y:1.24}};
+  const bed=bedLayout??{x:-1.95,z:-.7,w:.90,d:1.34};
+  const furniture=[bed,{x:1.85,z:-1.95,w:.71,d:.44},bookshelf];
+  const points={door:{x:0,z:2.56,y:1.52},bed:{x:bed.x+bed.w+.03,z:bed.z,y:1.12},desk:{x:1.85,z:-1.38,y:1.24}};
   return {
     scene:room, points, starterRug, furniture, shell:{left,right,back,front,roof},
     canWalk(x,z){

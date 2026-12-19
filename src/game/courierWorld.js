@@ -21,7 +21,7 @@ import {hitsObstacle} from './collision.js';
 import {outfitFor,START_Z} from '../story/courierRun.mjs';
 import {EMOTES,playCourierEmote,resetCourierEmote} from './courierEmotes.js';
 import {setFurnitureOption} from '../story/courierDecor.mjs';
-import {createCourierPeers} from './courierPeers.js';
+import {createCourierPeers,COURIER_SLEEP_PITCH,poseSleepingCourier,wakeSleepingCourier} from './courierPeers.js';
 
 const v=(...p)=>new THREE.Vector3(...p);
 const smooth=THREE.MathUtils.smoothstep;
@@ -41,7 +41,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   const scene=new THREE.Scene(),home=new THREE.Group(),sky=new THREE.Group(),cloudLayer=new THREE.Group();
   scene.add(home,sky,cloudLayer);
   const camera=new THREE.PerspectiveCamera(45,1,.07,530);
-  const view=camera.clone(),portrait=camera.clone(),openingCamera=camera.clone(),decorCamera=camera.clone();
+  const view=camera.clone(),portrait=camera.clone(),openingCamera=camera.clone(),decorCamera=camera.clone(),sleepCamera=camera.clone();
   const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   const canvas=renderer.domElement;
   document.getElementById('island').append(canvas);
@@ -73,6 +73,8 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   terrainReady.then(()=>weather.prepare(home)).catch(console.error);
   weather.prepare(archipelago.root);
   const room=createCourierRoom();
+  const normalRoomBackground=room.scene.background;
+  const sleepRoomBackground=new THREE.Color('#d8d0c5');
   const player=traveller(false,outfitFor(state)),saddle=createCourierRide(player),horse=saddle.root;
   scene.add(horse,player);
   let lookKey=JSON.stringify(outfitFor(state));
@@ -96,13 +98,15 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   const decorRay=new THREE.Raycaster(),floorPlane=new THREE.Plane(v(0,1,0),-.025);
   const decorPointer=new THREE.Vector2(),floorPoint=v();
   let currentEmote=null;
+  let sleeping=null,roomOccupancy=1;
   let networkSpeed=0,networkClock=0;
+  let roomSpawnIndex;
+  const roommateSpawns=[[-.68,1.75],[.68,1.75],[-.12,.9],[.92,.9]];
   const peers=createCourierPeers(scene,projectNetworkPose,walk);
 
   function getNetworkPose(){
-    if(preview||mode==='room'||place?.indoors){
-      return {space:'room:'+location,x:0,y:0,z:0,yaw:0,mounted:false,air:0};
-    }
+    if(preview)return null;
+    const inside=mode==='room'||place?.indoors;
     const flying=mode==='ride'||mode==='approach';
     const mounted=flying||mode==='landing'||mode==='mount';
     const actor=mounted?horse:player;
@@ -119,10 +123,11 @@ export function createWorld(state,notify,reportLoad=()=>{}){
       yaw-=destination.angle;
     }
     return {
-      space:flying?'air':'ground:'+location,x:point.x,y:point.y,z:point.z,yaw,
+      space:flying?'air':(inside?'room:':'ground:')+location,x:point.x,y:point.y,z:point.z,yaw,
       air,mounted,speed:networkSpeed,pitch:actor.rotation.x,lean:flying?ride.lean:0,
       pegasus:state.delivery.pegasus,parcel:!!ride?.order&&!ride.finished,look:outfitFor(state),arrival,
-      emote:!mounted&&currentEmote?{...currentEmote}:null,
+      sleeping:!!sleeping,
+      emote:!mounted&&!sleeping&&currentEmote?{...currentEmote}:null,
     };
   }
   function siteRoot(id){
@@ -139,7 +144,10 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     return {x:localPoint.x,y:localPoint.y,z:localPoint.z,yaw:Math.atan2(forward.x,forward.z)};
   }
   function projectNetworkPose(pose){
-    if(preview||mode==='room'||place?.indoors||pose.space.startsWith('room:'))return null;
+    if(preview)return null;
+    const inside=mode==='room'||place?.indoors;
+    if(inside)return pose.space==='room:'+location?pose:null;
+    if(pose.space.startsWith('room:'))return null;
     const flying=(mode==='ride'||mode==='approach')&&space&&destination;
     if(pose.space==='air'){
       // A player about to touch down is anchored to the same scene's landing
@@ -184,6 +192,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     saddle.setParcel(false);
   }
   function setMode(next){
+    if(sleeping)setSleeping(false);
     stopEmote();
     mode=next;canvas.dataset.mode=mode;
     orbit.enabled=['home','room','explore','landing','town'].includes(mode);
@@ -193,7 +202,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     const w=window.innerWidth,h=window.innerHeight;
     renderer.setPixelRatio(Math.min(1.5,devicePixelRatio,Math.sqrt(2160000/(w*h))));
     renderer.setSize(w,h);
-    for(const c of [camera,view,portrait,openingCamera,decorCamera]){c.aspect=w/h;c.updateProjectionMatrix();}
+    for(const c of [camera,view,portrait,openingCamera,decorCamera,sleepCamera]){c.aspect=w/h;c.updateProjectionMatrix();}
     portrait.setViewOffset(w,h,w<=760?0:Math.min(w*.226,265),w<=760?h*.255:0,w,h);
     decorCamera.setViewOffset(w,h,w<=760?0:-Math.min(w*.16,225),w<=760?-h*.14:0,w,h);
   }
@@ -219,14 +228,16 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     camera.position.copy(goal.eye);
     orbit.update();view.copy(camera);
   }
-  function goHome(inRoom=false){
+  function goHome(inRoom=false,spawnIndex){
     clearFlight();location='home';markSite('home',{root:home});
     const wasInside=mode==='room';
     setMode(inRoom?'room':'home');
     (inRoom?room.scene:scene).add(player);
     home.visible=true;
     if(inRoom){
-      player.position.set(0,.047,1.65);
+      if(Number.isInteger(spawnIndex)&&spawnIndex>=0)roomSpawnIndex=spawnIndex%4;
+      const spawn=roomSpawnIndex===undefined?[0,1.65]:roommateSpawns[roomSpawnIndex];
+      player.position.set(spawn[0],.047,spawn[1]);
       refreshDecor();
     }else{
       const z=wasInside?yard.doorPosition.z+.88:2.04;
@@ -241,12 +252,58 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   }
   function refreshDecor(){
     state.decor=room.refresh(state.delivery,state.decor);
-    if(mode==='room'&&!room.canWalk(player.position.x,player.position.z)){
-      const options=[v(0,.047,1.65),v(.75,.047,1.65),v(-.75,.047,1.65),
-        v(0,.047,.7),v(.7,.047,.7),v(-.7,.047,.7)];
-      const safe=options.find(p=>room.canWalk(p.x,p.z));
-      if(safe){player.position.copy(safe);follow();}
+    if(mode==='room'&&!sleeping&&!room.canWalk(player.position.x,player.position.z)){
+      const roommates=roomSpawnIndex===undefined?[]:[...roommateSpawns.slice(roomSpawnIndex),...roommateSpawns.slice(0,roomSpawnIndex)];
+      const options=[...roommates,[0,1.65],[.75,1.65],[-.75,1.65],[0,.7],[.7,.7],[-.7,.7]];
+      const safe=options.find(([x,z])=>room.canWalk(x,z));
+      if(safe){player.position.set(safe[0],.047,safe[1]);follow();}
     }
+  }
+  function setRoomOccupancy(count){
+    roomOccupancy=Math.max(1,Math.min(4,Math.floor(count)||1));
+    room.setSleepingCapacity(roomOccupancy);
+  }
+  function setSleeping(ready,index=0,count=roomOccupancy){
+    if(ready){
+      if(mode!=='room'||preview||decorating)return false;
+      const bedIndex=Math.max(0,Math.min(3,Math.floor(index)||0));
+      setRoomOccupancy(count);
+      const point=room.sleepPosition(bedIndex,roomOccupancy);
+      if(!point)return false;
+      if(!sleeping)sleeping={standing:player.position.clone(),rotation:player.rotation.clone()};
+      stopEmote();
+      // A slight incline lets the large head rest on its pillow while the
+      // smaller body and boots settle onto the mattress.
+      player.position.set(point.x,point.y,point.z);
+      player.rotation.set(COURIER_SLEEP_PITCH,point.yaw,0,'YXZ');
+      poseSleepingCourier(player,networkClock);
+      orbit.enabled=false;
+    }else if(sleeping){
+      const {standing,rotation}=sleeping;
+      sleeping=null;
+      player.position.copy(standing);
+      player.rotation.copy(rotation);
+      wakeSleepingCourier(player);
+      if(mode==='room'){
+        orbit.enabled=true;
+        refreshDecor();follow();
+      }
+    }
+    canvas.dataset.sleeping=String(!!sleeping);
+    return true;
+  }
+  function sleepView(){
+    const points=Array.from({length:roomOccupancy},(_,index)=>room.sleepPosition(index,roomOccupancy));
+    const minX=Math.min(...points.map(point=>point.x)),maxX=Math.max(...points.map(point=>point.x));
+    const lowestY=Math.min(...points.map(point=>point.y));
+    const center=v((minX+maxX)/2,lowestY+.25,points[0].z-.90);
+    const bunk=roomOccupancy>2;
+    sleepCamera.fov=37;
+    const scale=Math.max(1,1.25/sleepCamera.aspect);
+    sleepCamera.position.copy(center).add(v(bunk?3.7:1.25,(bunk?3.9:2.8)*scale,3.8*scale));
+    sleepCamera.lookAt(center.clone().add(v(0,bunk?.48:0,0)));
+    sleepCamera.updateProjectionMatrix();
+    return sleepCamera;
   }
   function showDecor(){
     if(mode!=='room')return false;
@@ -393,6 +450,15 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     if(isle)isle.root.visible=true;
     preview=null;
   }
+  function applyProfile(){
+    if(preview)hideLook();
+    if(sleeping)setSleeping(false);
+    stopEmote();
+    dress(state);
+    if(!Number.isFinite(state.roomMinute)){roomSpawnIndex=undefined;setRoomOccupancy(1);}
+    refreshDecor();
+    saddle.setPegasus(state.delivery.pegasus);
+  }
   function begin(game){
     if(mode==='room')goHome();
     ride=game;setMode('mount');stepTime=0;
@@ -511,7 +577,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   }
   function playEmote(id){
     if(id==null){stopEmote();return true;}
-    if(preview||decorating||!['home','room','town','explore'].includes(mode))return false;
+    if(preview||decorating||sleeping||!['home','room','town','explore'].includes(mode))return false;
     if(!EMOTES.some(emote=>emote.id===id))return false;
     stopEmote();
     currentEmote={id,time:0};
@@ -558,35 +624,53 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     networkSpeed=0;
     if(!paused||preview)clock+=Math.min(.1,dt);
     if(preview)walk(player,clock,false);
+    else if(sleeping)poseSleepingCourier(player,networkClock);
     else if(!paused){
       if(mode==='mount')mountView(step);
       else if(mode==='ride')rideView(step);
       else if(mode==='approach')approachView(step);
       else onFoot(step,controls);
     }
-    const dusk=state.delivery.orders.every(o=>o.status==='delivered');
+    const sharedTime=Number.isFinite(state.roomMinute);
+    const dusk=sharedTime?state.roomMinute>=19*60:state.delivery.orders.every(o=>o.status==='delivered');
+    const timeShade=sharedTime?smooth(state.roomMinute,18*60,21*60):dusk?.58:0;
     let cam=preview?portrait:view;
     const focus=preview?player:ride?horse:player;
     if(startMenu&&location==='home'&&mode==='home'){
-      openingCamera.fov=45;
-      openingCamera.position.set(8.4,5.8,11.2);
-      openingCamera.lookAt(-2.6,.9,-1.45);
-      openingCamera.updateProjectionMatrix();
+      const w=innerWidth,h=innerHeight,vertical=w<=h||w<=760&&h>510;
+      openingCamera.fov=vertical?54:43;
+      openingCamera.position.set(1.05+.16*Math.sin(clock*.24),2.12,vertical?8.25:7.32);
+      openingCamera.lookAt(-.4,1.42,2.2);
+      openingCamera.setViewOffset(w,h,vertical?0:-w*.21,vertical?h*.025:0,w,h);
       cam=openingCamera;
     }
     const air=mode==='ride'||mode==='approach';
     const blend=mode==='approach'?1-smooth(descent.progress??0,0,.95):air?1:0;
     const rain=air&&ride.event.type==='shower'&&ride.event.duration>0;
     const region=preview?'meadow':(ride?.target??atlas[location]).routeId;
-    const shade=rain?.62:region==='moon'?.72:region==='aurora'?.49:dusk?.58:0;
+    const routeShade=rain?.62:region==='moon'?.72:region==='aurora'?.49:0;
+    const shade=sharedTime?Math.max(timeShade,routeShade):routeShade||timeShade;
     canvas.style.opacity=String(1-Math.min(.95,veil*2.9));veil=Math.max(0,veil-step);
     const mounted=mode==='ride'||mode==='mount'||mode==='approach'||mode==='landing';
     const actor=mounted?horse:player;
-    peers.update(Math.min(.1,dt),networkClock,cam,{position:actor.position,yaw:actor.rotation.y,mounted});
+    const homeInterior=mode==='room'&&!preview;
+    const inside=homeInterior||(!preview&&place?.indoors);
+    const renderScene=homeInterior?room.scene:scene;
+    if(homeInterior&&decorating)cam=roomPreview(dt);
+    else if(homeInterior&&sleeping)cam=sleepView();
+    peers.update(Math.min(.1,dt),networkClock,cam,{
+      position:actor.position,yaw:actor.rotation.y,mounted,sleeping:!!sleeping,canPlacePeer:inside?canMove:null,
+    },renderScene);
     canvas.dataset.peerCount=String(peers.size);
     canvas.dataset.peerVisible=String(peers.visibleCount);
+    canvas.dataset.peerRoomVisible=String(inside?peers.visibleCount:0);
+    canvas.dataset.sleeping=String(!!sleeping);
+    canvas.dataset.peerSleeping=String(inside?peers.visibleSleepingCount:0);
     canvas.dataset.peerEmote=peers.visibleEmotes;
-    if(mode==='room'&&!preview){room.render(renderer,decorating?roomPreview(dt):view,dusk,clock);return;}
+    if(homeInterior){
+      room.scene.background=sleeping?sleepRoomBackground:normalRoomBackground;
+      room.render(renderer,cam,dusk,clock);return;
+    }
     setNight(shade);sky.position.copy(cam.position);
     cloudLayer.position.set(focus.position.x,Math.min(0,focus.position.y-2)*blend,focus.position.z);
     const publicSite=!!place||(air&&!ride.target.residential&&ride.to!=='home');
@@ -608,10 +692,19 @@ export function createWorld(state,notify,reportLoad=()=>{}){
       faceActor(isle.resident,focus.position,step);
     }
     if(place?.root.visible)place.tick(clock,focus.position,step,cam);
-    renderer.render(scene,cam);
+    if(cam===openingCamera){
+      // Stage the title portrait only for this render, leaving gameplay and network poses intact.
+      const p=player.position.clone(),q=horse.position.clone(),a=player.rotation.y,b=horse.rotation.y;
+      player.position.set(.16,islandHeight(.16,2.86),2.86);
+      player.rotation.y=.01;
+      horse.position.set(-1.6,islandHeight(-1.6,1.97),1.97);
+      horse.rotation.y=.67;
+      renderer.render(scene,cam);
+      player.position.copy(p);horse.position.copy(q);player.rotation.y=a;horse.rotation.y=b;
+    }else renderer.render(scene,cam);
   }
   return {canvas,player,horse,yard,room,orbit,goHome,showLook,hideLook,begin,draw,explore,visit,moveTo,ready,
-    getNetworkPose,setNetworkPeers:peers.setPeers,showDecor,hideDecor,rotateDecor,playEmote,
+    getNetworkPose,setNetworkPeers:peers.setPeers,showDecor,hideDecor,rotateDecor,playEmote,applyProfile,setSleeping,setRoomOccupancy,
     pickDecorFurniture,beginDecorDrag,previewDecorDrag,rotateDecorDrag,hideDecorGhost,clearDecorDrag,finishDecorDrag,
     retarget:navigate,
     get location(){return location;},get place(){return place;},

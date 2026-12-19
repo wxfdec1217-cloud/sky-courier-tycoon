@@ -40,9 +40,11 @@ const script = `globalThis.skyIslandAssets = Object.fromEntries(${JSON.stringify
   return [name, URL.createObjectURL(new Blob([bytes], {type: 'model/gltf-binary'}))];
 }));\n${js}`;
 const template = await readFile(new URL('sky-island.html', root), 'utf8');
+const cover = await readFile(new URL('cover.png', root), 'base64');
 const entry = /<script\b[^>]*\bsrc=["']\/?src\/courier\.js["'][^>]*>\s*<\/script>/i;
 if (!entry.test(template)) throw new Error('找不到 3D 空岛入口脚本。');
 const html = template
+  .replace('src="./cover.png"', () => `src="data:image/png;base64,${cover}"`)
   .replace('</head>', () => `<!-- dedekpo/stylized-scene\n${license}\nmaxliebscher/threejs-procedural-rocks-cliffs\n${rockLicense}\nThree.js\n${threeLicense}-->\n<style>${css}</style></head>`)
   .replace(entry, () => `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>`);
 await mkdir(new URL('output/', root), {recursive: true});

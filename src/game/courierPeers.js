@@ -5,10 +5,10 @@ import {defaultLook,normalizeCourierName} from '../story/courierRun.mjs';
 import {atlas,wrap} from '../story/skyRoutes.mjs';
 import {playCourierEmote,resetCourierEmote,sanitizeEmote} from './courierEmotes.js';
 
-// Room messages contain only a pose and appearance. Never use a message to
-// change collision, the local player's movement, or delivery/coin state.
+// Peer poses and appearances are the only input to the avatar renderer.
 const MAX_PEERS=8;
 const MAX_COORDINATE=650;
+export const COURIER_SLEEP_PITCH=-Math.PI/2+.31;
 const numberIn=(value,min,max,fallback=0)=>Number.isFinite(value)?THREE.MathUtils.clamp(value,min,max):fallback;
 const validPoint=p=>p&&['x','y','z','yaw'].every(k=>Number.isFinite(p[k]))&&
   Math.abs(p.x)<=MAX_COORDINATE&&Math.abs(p.y)<=150&&Math.abs(p.z)<=MAX_COORDINATE;
@@ -37,12 +37,14 @@ export function sanitizeCourierPose(value){
       !Object.hasOwn(atlas,space.slice(colon+1)))return null;
   }
   const arrival=value.arrival;
+  const sleeping=space==='room:home'&&value.mounted!==true&&value.sleeping===true;
   return {
     space,x:value.x,y:value.y,z:value.z,yaw:wrap(value.yaw),
     mounted:value.mounted===true,air:numberIn(value.air,0,1,value.space==='air'?1:0),
     speed:numberIn(value.speed,0,48),pitch:numberIn(value.pitch,-.8,.8),lean:numberIn(value.lean,-1,1),
     pegasus:value.pegasus===true,parcel:value.parcel===true,look:cleanLook(value.look),
-    emote:space.startsWith('ground:')&&value.mounted!==true&&numberIn(value.speed,0,48)<=.22?
+    sleeping,
+    emote:space!=='air'&&value.mounted!==true&&!sleeping&&numberIn(value.speed,0,48)<=.22?
       sanitizeEmote(value.emote):null,
     arrival:space==='air'&&validPoint(arrival)&&Object.hasOwn(atlas,arrival.site)?
       {site:arrival.site,x:arrival.x,y:arrival.y,z:arrival.z,yaw:wrap(arrival.yaw)}:null,
@@ -61,12 +63,73 @@ function smoothedPoint(previous,target,dt){
 }
 
 export function interpolateCourierPose(previous,target,dt){
-  if(!previous||previous.space!==target.space)return target;
+  if(!previous||previous.space!==target.space||previous.sleeping!==target.sleeping)return target;
   const next={...target,...smoothedPoint(previous,target,dt)};
   if(previous.arrival&&target.arrival?.site===previous.arrival.site){
     next.arrival={site:target.arrival.site,...smoothedPoint(previous.arrival,target.arrival,dt)};
   }
   return next;
+}
+
+const eyelidMaterial=new THREE.MeshBasicMaterial({color:'#623c3c'});
+function makeSleepEyes(eyes){
+  return eyes.map(eye=>{
+    const curve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(-.069,.006,.034),
+      new THREE.Vector3(0,-.033,.061),new THREE.Vector3(.069,.006,.034));
+    const lid=new THREE.Mesh(new THREE.TubeGeometry(curve,12,.007,5,false),eyelidMaterial);
+    lid.position.copy(eye.position);lid.rotation.copy(eye.rotation);
+    eye.parent.add(lid);
+    return lid;
+  });
+}
+function makeSleepQuilt(actor){
+  // A small quilt drapes around the waist and feet instead of floating as a
+  // flat rectangle over the character. Soft colours match the game's linen.
+  const geometry=new THREE.PlaneGeometry(1.12,.9,26,22);
+  const positions=geometry.attributes.position,colors=new Float32Array(positions.count*3);
+  const linen=new THREE.Color('#f4ddb4'),trim=new THREE.Color('#689596'),thread=new THREE.Color('#dcae66');
+  const color=new THREE.Color();
+  for(let i=0;i<positions.count;i++){
+    const x=positions.getX(i),y=positions.getY(i)+.22;
+    const rounded=1-Math.pow(Math.abs(x)/.56,5);
+    const foot=THREE.MathUtils.smoothstep(y,-.23,-.07);
+    const edge=-.19-.12*THREE.MathUtils.smoothstep(y,0,.65);
+    const fold=.013*Math.cos(x*28+y*5)+.007*Math.sin(y*24);
+    const crown=.35+.03*THREE.MathUtils.smoothstep(y,.15,.65)+fold;
+    positions.setXYZ(i,x,y,edge+(crown-edge)*rounded*foot);
+    const border=Math.min(.56-Math.abs(x),y+.23,.67-y);
+    color.copy(border<.033?trim:border<.062?thread:linen);
+    color.multiplyScalar(.96+.04*Math.cos(x*12+y*18));
+    color.toArray(colors,i*3);
+  }
+  geometry.computeVertexNormals();
+  geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  const quilt=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({
+    vertexColors:true,roughness:.94,side:THREE.DoubleSide,
+  }));
+  quilt.name='sleep-quilt';quilt.castShadow=true;quilt.receiveShadow=true;
+  actor.add(quilt);
+  return quilt;
+}
+export function poseSleepingCourier(actor,clock){
+  resetCourierEmote(actor);
+  const {body,eyes}=actor.userData;
+  if(!actor.userData.sleepDetails)actor.userData.sleepDetails={lids:makeSleepEyes(eyes||[]),quilt:makeSleepQuilt(actor)};
+  const {lids,quilt}=actor.userData.sleepDetails;
+  const breath=.007*Math.sin(clock*2.2);
+  body.position.z=breath;quilt.position.z=breath;
+  for(const eye of eyes||[])eye.visible=false;
+  for(const lid of lids)lid.visible=true;
+  quilt.visible=true;
+}
+export function wakeSleepingCourier(actor){
+  const {eyes,sleepDetails}=actor.userData;
+  for(const eye of eyes||[])eye.visible=true;
+  if(sleepDetails){
+    for(const lid of sleepDetails.lids)lid.visible=false;
+    sleepDetails.quilt.visible=false;
+  }
+  resetCourierEmote(actor);
 }
 
 function disposeVisual(root){
@@ -140,6 +203,7 @@ export function advancePeerEmote(previous,next,step){
 // a differently oriented flight scene while approaching the same island.
 export function createCourierPeers(scene,project,walk){
   const entries=new Map();
+  let activeScene=scene;
   function remove(id,entry){
     if(entry.model)disposeVisual(entry.model);
     disposeBadge(entry.badge);
@@ -174,7 +238,10 @@ export function createCourierPeers(scene,project,walk){
     if(!entry.root){
       entry.root=new THREE.Group();
       entry.root.name='online-courier';
-      scene.add(entry.root);
+    }
+    if(entry.root.parent!==activeScene){
+      activeScene.add(entry.root);
+      entry.offset.set(0,0,0);
     }
     const key=JSON.stringify(pose.look);
     if(!entry.model||(key!==entry.lookKey&&clock-entry.lastBuild>1)){
@@ -210,41 +277,57 @@ export function createCourierPeers(scene,project,walk){
       entry.saddle.setParcel(pose.parcel);
     }
   }
-  function update(dt,clock,camera,localActor){
+  function update(dt,clock,camera,localActor,renderScene=scene){
+    activeScene=renderScene;
     const step=THREE.MathUtils.clamp(dt,0,.12);
     let overlapIndex=0;
     for(const entry of entries.values()){
+      if(entry.current?.space!==entry.target.space)entry.offset.set(0,0,0);
       const pose=entry.current=interpolateCourierPose(entry.current,entry.target,step);
       const position=project(pose);
       const distance=position&&Math.hypot(position.x-camera.position.x,position.y-camera.position.y,
         position.z-camera.position.z);
       if(!position||distance>175){
         if(entry.root)entry.root.visible=false;
+        entry.offset.set(0,0,0);
         continue;
       }
+      if(entry.renderedSleeping&&!pose.sleeping&&entry.actor)wakeSleepingCourier(entry.actor);
       prepare(entry,pose,clock);
       entry.root.visible=true;
       // Avatars may use the same takeoff pad. A small rendered separation
       // keeps names and riders visible; the network pose remains unchanged.
       let shiftX=0,shiftZ=0;
-      if(localActor&&Math.abs(position.y-localActor.position.y)<1.2){
+      if(localActor&&!localActor.sleeping&&!pose.sleeping&&Math.abs(position.y-localActor.position.y)<1.2){
         const dx=position.x-localActor.position.x,dz=position.z-localActor.position.z;
         const gap=Math.hypot(dx,dz);
-        const minimum=pose.mounted&&localActor.mounted?3.6:1.5;
+        const canPlace=localActor.canPlacePeer;
+        const minimum=canPlace ? .9 : pose.mounted&&localActor.mounted ? 3.6 : 1.5;
         if(gap<minimum){
           const angle=localActor.yaw;
           const lateral=dx*Math.cos(angle)-dz*Math.sin(angle);
           const idx=overlapIndex++;
           const side=Math.abs(lateral)>.08?Math.sign(lateral):(idx%2?-1:1);
           const extra=(minimum-gap)*(1+Math.floor(idx/2)*.65);
-          shiftX=Math.cos(angle)*side*extra;
-          shiftZ=-Math.sin(angle)*side*extra;
+          const lateralX=Math.cos(angle)*side*extra,lateralZ=-Math.sin(angle)*side*extra;
+          // Keep the small indoor visual separation on walkable floor. A
+          // lateral shift near a wall can otherwise hide a connected friend.
+          const shifts=[[lateralX,lateralZ],[-lateralX,-lateralZ],[-lateralZ,lateralX],[lateralZ,-lateralX]];
+          const safe=canPlace?shifts.find(([x,z])=>canPlace(position.x+x,position.z+z)):shifts[0];
+          if(safe)[shiftX,shiftZ]=safe;
         }
       }
       entry.offset.lerp(new THREE.Vector3(shiftX,0,shiftZ),1-Math.exp(-step*11));
+      if(pose.sleeping||localActor?.canPlacePeer&&!localActor.canPlacePeer(position.x+entry.offset.x,position.z+entry.offset.z)){
+        entry.offset.set(0,0,0);
+      }
       entry.root.position.set(position.x+entry.offset.x,position.y,position.z+entry.offset.z);
-      entry.root.rotation.y=position.yaw;
-      if(entry.mounted){
+      entry.root.rotation.set(pose.sleeping?COURIER_SLEEP_PITCH:0,position.yaw,0,'YXZ');
+      entry.renderedSleeping=pose.sleeping;
+      if(pose.sleeping){
+        entry.emote=null;entry.renderedEmote=null;
+        poseSleepingCourier(entry.actor,clock);
+      }else if(entry.mounted){
         entry.renderedEmote=null;
         entry.saddle.root.rotation.x=pose.pitch;
         entry.saddle.tick(clock,Math.min(1,pose.speed/13),pose.air,pose.lean);
@@ -259,14 +342,17 @@ export function createCourierPeers(scene,project,walk){
         }
       }
       const scale=THREE.MathUtils.clamp(distance/10,1,3);
-      entry.badge.position.set(0,entry.mounted?3.43:2.2+(entry.emote?.id==='sit'?entry.actor.userData.body.position.y-.06:0),0);
+      entry.badge.visible=!pose.sleeping;
+      if(!pose.sleeping)entry.badge.position.set(0,entry.mounted?3.43:2.2+(entry.emote?.id==='sit'?entry.actor.userData.body.position.y-.06:0),0);
       entry.badge.scale.set(entry.badge.userData.width*scale,.36*scale,1);
     }
   }
+  const visible=entry=>entry.root?.visible&&entry.root.parent===activeScene;
   return {setPeers,update,dispose(){setPeers([]);},
     get size(){return entries.size;},
-    get visibleCount(){return [...entries.values()].filter(entry=>entry.root?.visible).length;},
-    get visibleEmotes(){return [...entries.values()].filter(entry=>entry.root?.visible&&entry.renderedEmote)
+    get visibleCount(){return [...entries.values()].filter(visible).length;},
+    get visibleSleepingCount(){return [...entries.values()].filter(entry=>visible(entry)&&entry.renderedSleeping).length;},
+    get visibleEmotes(){return [...entries.values()].filter(entry=>visible(entry)&&entry.renderedEmote)
       .map(entry=>entry.renderedEmote).join(',');},
   };
 }

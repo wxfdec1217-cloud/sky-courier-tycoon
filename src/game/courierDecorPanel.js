@@ -254,6 +254,7 @@ export function createDecorPanel({state,onChange,onClose,onShop,onView,onPick,on
     if(changed){onChange?.();render();status('');}
   });
   return {
+    refresh:render,
     open(){
       render();
       if(panel.open)return;

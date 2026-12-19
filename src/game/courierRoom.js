@@ -7,11 +7,12 @@ import {DECOR_THEMES,DECOR_FURNITURE,normalizeDecor,normalizeFurniturePosition,s
 
 const walnut='#593335',oak='#a76540',gold='#dfaa59',paper='#ffedc9',jade='#276067',red='#a33945';
 const bay=2.60;
+const sharedBed={x:-1.66,z:-.72,w:1.38,d:1.40};
 const furnitureOptions=Object.fromEntries(DECOR_FURNITURE.map(item=>[item.id,item]));
 const themes=Object.fromEntries(DECOR_THEMES.map(theme=>[theme.id,theme]));
 const furnitureLayouts={
   lamp:[
-    {x:-.598,y:0,z:-2.18,yaw:0},
+    {x:.25,y:0,z:-2.18,yaw:0},
     {x:2.55,y:0,z:-.78,yaw:0},
   ],
   rug:[
@@ -206,6 +207,81 @@ function batch(parent,surface){
   pieces.forEach(geo=>geo.dispose());
 }
 
+function makeSharedBeds(scene,surface){
+  const lower=group(scene,sharedBed.x,0,sharedBed.z);
+  const upper=group(scene,sharedBed.x,1.32,sharedBed.z);
+  const support=group(scene,sharedBed.x,0,sharedBed.z);
+  lower.name='Courier double bed';
+  upper.name='Courier upper double bed';
+  support.name='Courier removable bunk frame';
+
+  function furnishBed(bed){
+    // A carved wooden frame with two separate soft pillows and a shared quilt.
+    box(bed,[2.72,.24,2.73],[0,.32,0],'#754a37');
+    box(bed,[2.58,.22,2.58],[0,.54,0],'#f5deba');
+    box(bed,[2.61,.14,1.72],[0,.66,.425],'#759487');
+    for(const sign of [-1,1]){
+      box(bed,[.048,.129,1.69],[sign*1.281,.666,.425],'#a2b59b');
+      box(bed,[.025,.015,1.64],[sign*1.25,.739,.425],paper);
+      sphere(bed,[.56,.12,.36],[sign*.67,.72,-.58],'#e8c894');
+      sphere(bed,[.49,.077,.29],[sign*.67,.775,-.58],'#f5deba');
+      for(const z of [-1.29,1.29]){
+        box(bed,[.16,.29,.16],[sign*1.25,.145,z],'#754a37');
+        const height=z<0?1.16:.66;
+        cylinder(bed,.057,.077,height,[sign*1.277,height*.5,z],walnut);
+        sphere(bed,[.079,.079,.079],[sign*1.277,height,z],gold);
+      }
+    }
+    box(bed,[2.58,.078,.32],[0,.745,1.04],'#a2b59b');
+    for(const z of [.90,1.16])box(bed,[2.53,.013,.021],[0,.791,z],paper);
+    for(const x of [-.93,-.46,0,.46,.93]){
+      const stitch=box(bed,[.065,.008,.065],[x,.786,1.028],gold);
+      stitch.rotation.y=Math.PI/4;
+    }
+    box(bed,[2.56,.86,.165],[0,.57,-1.29],'#8b5d40');
+    box(bed,[2.58,.068,.18],[0,1.033,-1.29],walnut);
+    box(bed,[2.35,.025,.016],[0,.976,-1.195],gold);
+    for(const x of [-.7,0,.7])star(bed,x,.88,-1.191,.075,gold);
+    box(bed,[2.56,.31,.15],[0,.42,1.29],oak);
+    box(bed,[2.58,.055,.164],[0,.599,1.29],walnut);
+    box(bed,[2.39,.023,.018],[0,.539,1.374],gold);
+    batch(bed,surface);
+  }
+  furnishBed(lower);
+  furnishBed(upper);
+
+  // More than two residents share the same nook without blocking the room's
+  // walking aisle. The removable frame supports a second double mattress.
+  for(const x of [-1.288,1.288])for(const z of [-1.29,1.29]){
+    cylinder(support,.051,.067,2.23,[x,1.115,z],walnut);
+    sphere(support,[.07,.07,.07],[x,2.23,z],gold);
+  }
+  for(const z of [.57,1.21])box(support,[.083,1.62,.087],[1.28,.81,z],oak);
+  for(let i=0;i<7;i++)box(support,[.104,.055,.66],[1.28,.22+i*.219,.89],gold);
+  batch(support,surface);
+
+  function capacity(count){
+    const bunk=count>2;
+    lower.position.y=bunk?-.18:0;
+    upper.visible=support.visible=bunk;
+  }
+  capacity(2);
+  function sleepPosition(index,count=2){
+    const total=THREE.MathUtils.clamp(Math.floor(count)||2,1,4);
+    const slot=THREE.MathUtils.clamp(Math.floor(index)||0,0,total-1);
+    const raised=slot>=2;
+    const single=total===1||(raised&&total===3);
+    const offset=single?0:(slot%2===0?-.67:.67);
+    return {
+      x:sharedBed.x+offset,
+        y:raised?2.14:.82+(total>2?-.18:0),
+        z:sharedBed.z+.80,
+      yaw:0,
+    };
+  }
+  return {groups:[lower,upper,support],capacity,sleepPosition};
+}
+
 function furnishStarter(room,surface){
   const {scene,shell}=room,back=group(shell.back),floor=group(scene),door=group(shell.front);
   box(back,[6.28,.15,.14],[0,.12,-2.634],oak);
@@ -214,19 +290,12 @@ function furnishStarter(room,surface){
     box(back,[.143,3,.15],[x,1.5,-2.624],walnut);
     for(const y of [.234,2.709])box(back,[.2,.165,.218],[x,y,-2.618],oak);
   }
-  // A stitched star hanging, a pair of turned bedposts and a folded throw.
+  // A stitched star hanging above the beds.
   box(back,[1.06,1.37,.043],[-1.41,1.968,-2.66],jade);
   box(back,[1.32,.06,.097],[-1.41,2.648,-2.59],gold);
   for(const x of [-1.886,-.934])box(back,[.022,1.29,.019],[x,1.955,-2.627],gold);
   rim(back,-1.41,1.998,-2.619,.304,.014,gold);
   star(back,-1.41,1.998,-2.605,.387,paper);
-  for(const x of [-2.76,-1.135]){
-    cylinder(floor,.056,.071,1.18,[x,.59,-2.013],walnut);
-    sphere(floor,[.083,.083,.083],[x,1.176,-2.013],gold);
-    sphere(floor,[.356,.107,.26],[x*.54-.897,.776,-1.535],paper);
-    box(floor,[.028,.02,1.26],[x,.71,-.36],gold);
-  }
-  for(const z of [.206,.326])box(floor,[1.784,.012,.025],[-1.95,.766,z],paper);
   for(const x of [.597,2.536]){
     for(let i=-1;i<=1;i++)
       sphere(back,[.077,.781,.083],[x+i*.098,1.595,-2.506],i?jade:'#437e76');
@@ -465,10 +534,11 @@ function furniturePalette(id,style){
 }
 
 export function createCourierRoom(){
-  const room=makeIslandRoom({courier:true});
+  const room=makeIslandRoom({courier:true,bedLayout:sharedBed});
   const {scene,shell,points}=room;
   const surface=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.74});
   const tintPlain=preparePlainTint(scene);
+  const beds=makeSharedBeds(scene,surface);
   const starter=furnishStarter(room,surface);
   const decor=shopFurniture(room,surface),bays=[];
   const sky=new THREE.DirectionalLight('#ffe2bc',1.19);
@@ -608,7 +678,7 @@ export function createCourierRoom(){
       tintPlain(palette);
       activeTheme=theme;
     }
-    tintBatches([...starter,globe,...bays.flatMap(b=>b.parts)],palette,'theme:'+theme);
+    tintBatches([...starter,...beds.groups,globe,...bays.flatMap(b=>b.parts)],palette,'theme:'+theme);
     for(const id of furnitureIds){
       const item=decoration.furniture[id];
       const object=decor[id],layout=layouts[id];
@@ -633,6 +703,7 @@ export function createCourierRoom(){
   refresh({});
   return {
     scene,points,refresh,get level(){return level;},
+    setSleepingCapacity:beds.capacity,sleepPosition:beds.sleepPosition,
     canWalk(x,z){return room.canWalk(x,z)&&!blockers.some(o=>hitsObstacle(x,z,o,.226));},
     getFurniturePlacement(id){
       const layout=layouts[id];

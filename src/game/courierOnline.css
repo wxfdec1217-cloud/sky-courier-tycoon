@@ -1,5 +1,5 @@
 dialog.online-room {
-  width:min(510px,94vw);
+  width:min(590px,94vw);
   max-height:92dvh;
   border:1px solid #bd9155;
   box-shadow:0 24px 70px #173e3960;
@@ -19,8 +19,19 @@ dialog.online-room h2 {margin-bottom:7px;padding-right:24px}
   background:#fff9e7;font-size:13px;color:#536152;
 }
 #online-auth button {white-space:nowrap;padding:7px 12px}
-.online-entry {display:grid;gap:14px;margin-top:14px}
+.online-entry {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.23fr);gap:24px;margin:20px 0}
+dialog.online-room:not(.in-room) {width:min(870px,94vw)}
+.online-room.in-room .online-mode {display:none}
+.online-room.in-room .online-ticket strong {user-select:text;font-size:40px}
+.online-new {display:flex;flex-direction:column;gap:13px}
+.online-entry h3 {font-size:19px;color:#21534c}
+.online-name-label {display:grid;gap:6px;color:#77613f;font-size:13px}
+.online-name-label input {
+  width:100%;border:1px solid #c5ad7d;border-radius:8px;
+  background:#fffdf3;color:#183c37;font:inherit;font-size:16px;padding:11px 13px;
+}
 #online-create {font-size:16px;width:100%;min-height:48px}
+#online-join-form {margin-top:6px;padding-top:17px;border-top:1px dashed #c4a371}
 #online-join-form label {display:block;margin-bottom:6px;color:#77613f;font-size:13px}
 .online-input-row {display:flex;gap:8px}
 #online-room-code {
@@ -35,6 +46,21 @@ dialog.online-room h2 {margin-bottom:7px;padding-right:24px}
 }
 .online-ticket small,.online-ticket span {font-size:13px;color:#83643c}
 .online-ticket strong {font-size:35px;letter-spacing:.15em;color:#225447;font-variant-numeric:tabular-nums}
+#online-history {border-left:1px solid #ceb68b;padding-left:24px}
+#online-history h3 {margin:0 0 10px}
+#online-history-list {display:grid;gap:10px;max-height:clamp(230px,37dvh,373px);overflow:auto;scrollbar-width:thin;scrollbar-color:#b79762 transparent}
+#online-history-empty {display:grid;place-items:center;text-align:center;padding:18px;border:1px dashed #ceb68b;border-radius:10px;height:calc(100% - 43px);background:#fff6df;font-size:14px}
+.online-history-card {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 12px;border:1px solid #d2b987;border-radius:10px;
+  background:linear-gradient(125deg,#f3ead0,#fff9e7);
+}
+.online-history-detail {display:grid;gap:2px;min-width:0;color:#53675b;font-size:13px}
+.online-history-detail select {font:inherit;color:#225447;max-width:100%;min-width:0;border-radius:6px;border:1px solid #c9ad71;background:#fffbed;padding:2px 4px}
+.online-history-detail strong {font-size:20px;color:#225447;font-variant-numeric:tabular-nums;letter-spacing:.11em}
+.online-history-detail small {font-size:12px;color:#806b46;overflow-wrap:anywhere}
+.online-history-actions {display:grid;gap:6px;flex-shrink:0}
+.online-history-actions button {font-size:12px;padding:7px 12px;white-space:nowrap}
 #online-members {padding:0;margin:14px 0;display:grid;grid-template-columns:1fr 1fr;gap:7px;list-style:none}
 #online-members li {background:#e8edda;border-radius:7px;padding:9px 10px;color:#245448;font-size:13px;overflow-wrap:anywhere}
 #online-members li::before {content:'●';font-size:10px;color:#458b68;margin-right:7px}
@@ -43,10 +69,20 @@ dialog.online-room h2 {margin-bottom:7px;padding-right:24px}
 .online-status {
   min-height:26px;padding-top:4px;color:#225849;font-size:14px;font-weight:bold;
 }
+.online-status:empty {display:none}
+.online-room .online-hint {margin-bottom:0}
 .online-hint {font-size:12px;color:#826c4e;line-height:1.65}
 [data-page="online"][data-connected="true"] {border:1px solid #71b69a;box-shadow:inset 0 -3px #65c89d}
+@media(max-width:740px){
+  .online-entry {grid-template-columns:1fr;gap:17px}
+  #online-history {padding:0 0 15px;border-left:none;border-bottom:1px dashed #cdb27c;grid-row:1}
+  #online-history-empty {height:auto}
+  .online-room .online-description {display:none}
+}
 @media(max-width:440px){
   #online-auth {flex-wrap:wrap}
   #online-auth button {width:100%}
   .online-connected-actions button {flex:1}
+  .online-history-card {gap:6px;padding:9px}
+  .online-history-actions button {padding:6px 8px}
 }

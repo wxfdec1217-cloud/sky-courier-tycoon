@@ -140,7 +140,8 @@ export function makePanels({state,onStart,onLook,onClose,onSave,onNext,onQuit,on
     if(page==='next'){
       const missed=d.orders.filter(o=>o.status!=='delivered').length;
       body=title('休息到明早','第 '+d.day+' 天')+`<p>${missed?'还有 '+missed+' 单未送达，过夜后会换成新订单。':'今天的订单全部完成啦。'}已买的货物、家具和金币都会保留。</p>`+
-        '<div class="foot">'+button('再等等','close')+button('睡到明天','sleep','','primary')+'</div>';
+        (Number.isFinite(state.roomMinute)?'<p>在共同小屋确认休息，等待所有在线伙伴也确认后，一起迎接明早。</p>':'')+
+        '<div class="foot">'+button('再等等','close')+button(Number.isFinite(state.roomMinute)?'确认一起休息':'睡到明天','sleep','','primary')+'</div>';
     }
     if(page==='pause')body=title('暂歇片刻',getFlight()?.order?'计时已暂停':'自由旅行')+
       '<p>W 前进，A / D 转向，S 后退。空格升高，Q 降低，Shift 冲刺。按住 F 对准目标。抵达后按住 W 靠近收件人，按 E 交货。</p><div class="foot">'+button(getFlight()?.order?'放弃并退货':'返回出发岛','quit')+button('继续骑行','close','','primary')+'</div>';

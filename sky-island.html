@@ -8,43 +8,83 @@
   <style>
     html,body{margin:0;background:#163c3b}
     [hidden]{display:none!important}
-    #loading{position:fixed;inset:0;display:grid;place-content:center;z-index:10;background:#163c3b;color:#fff4d8;text-align:center;padding:24px}
-    #loading-progress{width:min(420px,82vw);height:10px;accent-color:#e1bd77}
+    #loading{position:fixed;inset:0;z-index:10;background:#163c3b;color:#fff4d8;text-align:center}
+    .loading-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+    .loading-track{position:absolute;bottom:6%;left:50%;transform:translateX(-50%);width:min(540px,80vw)}
+    #loading-progress{width:100%;height:12px;accent-color:#e1bd77}
   </style>
 </head>
 <body>
   <main id="island" aria-label="从小镇邮差到世界首富 · 3D 空岛"></main>
   <section id="loading" aria-label="加载游戏" aria-busy="true">
-    <div class="loading-mark" aria-hidden="true">✉</div>
-    <h1>从小镇邮差到世界首富</h1>
-    <progress id="loading-progress" aria-label="游戏加载进度" max="100" value="0"></progress>
-    <div class="loading-detail">
-      <span id="loading-status" role="status">正在读取游戏资源…</span>
-      <b id="loading-percent">0%</b>
+    <img class="loading-photo" src="./cover.png" fetchpriority="high" alt="从小镇邮差到世界首富">
+    <div class="loading-track">
+      <div class="loading-route">
+        <progress id="loading-progress" aria-label="游戏加载进度" max="100" value="0"></progress>
+        <svg class="mail-marker" viewBox="0 0 76 46" aria-hidden="true">
+          <path d="M6 12h20M1 21h18M10 30h14" stroke="#ffdf8a" stroke-width="3" stroke-linecap="round"/>
+          <g transform="rotate(-9 44 21)" stroke="#81552c" stroke-width="2" stroke-linejoin="round">
+            <rect x="23" y="6" width="47" height="32" rx="5" fill="#ffdf96"/>
+            <path d="M25 36l21-19 22 19M24 8l22 18L69 8Z" fill="#fff2ce"/>
+            <circle cx="46" cy="24" r="5" fill="#e5533e"/>
+          </g>
+        </svg>
+      </div>
+      <div class="loading-detail">
+        <span id="loading-status" role="status">正在读取游戏资源…</span>
+        <b id="loading-percent">0%</b>
+      </div>
+      <button id="loading-retry" hidden>重新加载</button>
     </div>
   </section>
   <section id="start-screen" hidden aria-labelledby="start-title">
-    <div class="start-paper">
-      <div class="start-kicker"><span class="start-seal" aria-hidden="true">✉</span><span id="start-kicker">小镇邮政社 · 新邮差任命书</span></div>
-      <h1 id="start-title">从小镇邮差<span>到世界首富</span></h1>
-      <div class="start-divider" aria-hidden="true"></div>
-      <p class="start-story" id="start-story">云海之上，有十四座浮岛等待你的来信。从今天起，你就是小镇的邮递员。骑上飞马，从投递第一封明信片开始，赚取金币、置办家业，逐步成为世界首富。</p>
-      <p id="start-save" class="start-save" hidden></p>
-      <form id="start-form" novalidate>
-        <label for="start-name">邮差姓名</label>
-        <input id="start-name" name="courier-name" type="text" maxlength="40" autocomplete="nickname" placeholder="给自己取个名字" spellcheck="false" aria-describedby="start-name-note">
-        <small id="start-name-note">最多 16 个字符，留空将使用“小邮差”。</small>
-        <div class="start-actions">
-          <button id="start-solo" type="submit" class="start-primary">开始旅程</button>
-          <button id="start-online" type="button" class="start-secondary">好友联机</button>
-        </div>
-        <p class="start-share">在同一群岛相遇、同行，各自保留经营进度。</p>
+    <div id="mode-select">
+      <div class="post-logo">
+        <svg class="wing-letter" viewBox="0 0 170 70" aria-hidden="true">
+          <g stroke="#684529" stroke-width="3" stroke-linejoin="round">
+            <path fill="#fff8da" d="M60 19Q25 14 5 3Q6 21 30 26L16 25Q21 39 41 39L30 40Q37 53 60 51ZM110 19Q145 14 165 3Q164 21 140 26L154 25Q149 39 129 39L140 40Q133 53 110 51Z"/>
+            <rect x="53" y="12" width="64" height="46" rx="6" fill="#f9c964"/>
+            <path d="M56 55l29-26 29 26M55 15l30 24 30-24Z" fill="#fff4cd"/>
+            <circle cx="85" cy="36" r="9" fill="#da513b"/>
+          </g>
+          <path fill="#ffe592" d="M85 29l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z"/>
+        </svg>
+        <h1 id="start-title"><span>从小镇邮差</span><small>到</small><b>世界首富</b></h1>
+      </div>
+      <div class="start-actions">
+        <button id="start-solo">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M7 18v12h22V18M14 30V20h8v10M3 17L18 4l15 13M25 9V5h4v8"/></svg>
+          个人游戏<span>›</span>
+        </button>
+        <button id="start-online">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="13" cy="12" r="6"/><path d="M2 30a11 10 0 0122 0M23 6a6 6 0 010 12M26 21q7 2 8 9"/></svg>
+          联机游戏<span>›</span>
+        </button>
+      </div>
+    </div>
+    <div id="save-select" class="post-paper" hidden>
+      <button type="button" class="dismiss" id="slots-back" aria-label="返回主菜单">×</button>
+      <small class="post-label">小镇邮政社　/　个人游戏</small>
+      <h2>选择存档</h2>
+      <div id="slot-list" aria-label="本机个人存档"></div>
+      <p id="slot-note" role="status">个人进度自动保存在本浏览器，与联机房间分开。</p>
+    </div>
+    <div id="new-save" class="post-paper" hidden>
+      <button type="button" class="dismiss" id="name-back" aria-label="返回存档列表">×</button>
+      <small class="post-label" id="start-kicker"></small>
+      <h2>邮差任命书</h2>
+      <p id="start-story">从今天起，你就是云上小镇的邮递员了。十四座浮岛之间，有人等着一封信，有人盼着一件包裹。你的第一封明信片，已经放在院门口的信箱里。</p>
+      <form id="start-form">
+        <label for="start-name">请在这里签名</label>
+        <input id="start-name" maxlength="40" autocomplete="off" placeholder="给自己取个名字" spellcheck="false" aria-describedby="start-name-note">
+        <small id="start-name-note">最多 16 个字符，留空使用「小邮差」。</small>
+        <button id="start-create" class="primary" type="submit">签收，去换装</button>
       </form>
     </div>
   </section>
   <button id="compass" data-page="map" hidden aria-label="群岛航图"><canvas width="400" height="400"></canvas><span>航图 M</span></button>
   <header id="toolbar" hidden>
-    <div class="ledger"><div class="ledger-identity"><strong id="location"></strong><span id="courier-name"></span></div><span id="wealth"></span><span id="wealth-badge" hidden>✦ 世界首富</span></div>
+    <div class="ledger"><div class="ledger-identity"><strong id="location"></strong><span id="courier-name"></span></div><span id="wealth"></span><span id="room-clock" hidden></span><span id="wealth-badge" hidden>✦ 世界首富</span></div>
     <nav>
       <button data-page="orders">今日订单 <kbd>L</kbd></button>
       <button data-page="map">飞往各岛 <kbd>M</kbd></button>
@@ -53,10 +93,12 @@
       <button data-page="decor" hidden>装修小屋 <kbd>H</kbd></button>
       <button data-page="emotes">动作 <kbd>G</kbd></button>
       <button data-page="online">联机 <kbd>N</kbd></button>
+      <button type="button" id="save-menu">存档</button>
     </nav>
   </header>
   <div id="trail" hidden>
     <div class="route-name"><span id="destination"></span><strong id="distance"></strong></div>
+    <small id="flight-room-clock" hidden></small>
     <div class="track"><i id="progress"></i></div>
     <div class="route-name"><span id="health"></span><span id="stamps"></span>
       <span class="stamina">冲刺 <meter min="0" max="100" id="power"></meter></span></div>
@@ -70,6 +112,21 @@
   <div id="feedback" role="status"></div>
   <div id="warning" hidden>浏览器未允许本地存档，本次进度仅在当前窗口保留。</div>
   <dialog id="panel" aria-labelledby="panel-title"></dialog>
+  <dialog id="save-panel" aria-labelledby="slot-current">
+    <button class="dismiss" id="save-close" aria-label="继续游戏">×</button>
+    <small>小镇邮政社</small><h2 id="slot-current"></h2>
+    <p id="save-details"></p>
+    <p id="save-status" role="status"></p>
+    <div class="foot"><button id="save-now">立即保存</button><button class="primary" id="save-return">保存并返回主菜单</button></div>
+  </dialog>
+  <dialog id="room-sleep" class="room-sleep" aria-labelledby="room-sleep-title">
+    <h2 id="room-sleep-title">等待伙伴入睡</h2>
+    <p id="room-sleep-summary" aria-live="polite"></p>
+    <progress id="room-sleep-progress" value="0" max="4" aria-label="入睡确认进度"></progress>
+    <ul id="room-sleep-members" aria-label="伙伴睡眠状态"></ul>
+    <button type="button" id="room-sleep-confirm" class="primary" hidden>重新确认休息</button>
+    <button type="button" id="room-sleep-cancel">取消休息</button>
+  </dialog>
   <div id="curtain" hidden></div>
   <script type="module" src="/src/courier.js"></script>
 </body>

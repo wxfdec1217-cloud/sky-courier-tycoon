@@ -1,7 +1,10 @@
 import {atlas,takeOff,bearing,wrap,airDistance,openIsland} from './story/skyRoutes.mjs';
 import {createRadar} from './game/courierAtlas.js';
 import {Vector3} from 'three';
-import {COURIER_SAVE,loadCourier,normalizeCourierName,startRide,advanceRide,endDay,handOver,payCourier} from './story/courierRun.mjs';
+import {loadCourier,normalizeCourierName,startRide,advanceRide,endDay,handOver,payCourier} from './story/courierRun.mjs';
+import {readSlot,listSlots,writeSlot} from './story/courierSlots.mjs';
+import {ROOM_SLEEP_MS} from './story/courierRoomState.mjs';
+import {loadRoomPlayer,saveRoomPlayer,roomPlayerSaveRecord,replaceCourierState,getRoomHouse,diffRoomHouse,applyRoomState} from './story/courierRoomSave.mjs';
 import {createWorld} from './game/courierWorld.js';
 import {makePanels} from './game/courierPanels.js';
 import {createStartScreen} from './game/courierStart.js';
@@ -11,31 +14,66 @@ import {createEmotePanel} from './game/courierEmotePanel.js';
 import './courier.css';
 
 const $=id=>document.getElementById(id);
-let saved;
-try{saved=JSON.parse(localStorage.getItem(COURIER_SAVE));}catch{}
-const state=loadCourier(saved);
+const state=loadCourier();
 const d=state.delivery;
-let requestedOnline=false;
+let soloSlot=null,creatingSlot=false;
+let lobbySolo=null,roomSession=null,roomSnapshot=null,waitingForSleep=false;
+let sleepFilm=null;
 let houseShopping=false;
 let noticeTimer;
 function notify(text){
   clearTimeout(noticeTimer);$('feedback').textContent=text;
   noticeTimer=setTimeout(()=>$('feedback').textContent='',1800);
 }
+function persistRoomPlayer(){
+  const {mode,code,identity}=roomSession;
+  const record=roomPlayerSaveRecord(state);
+  let saved=false;
+  try{saved=saveRoomPlayer(localStorage,mode,code,identity,state,record);}catch{}
+  $('warning').hidden=saved;
+  online.savePersonal(record);
+}
 function save(){
-  try{localStorage.setItem(COURIER_SAVE,JSON.stringify(state));$('warning').hidden=true;}
-  catch{$('warning').hidden=false;}
+  if(roomSession){
+    const house=getRoomHouse(state),patch=diffRoomHouse(roomSession.house,house);
+    roomSession.house=house;
+    if(patch)online.submitShared(patch);
+    persistRoomPlayer();
+    return;
+  }
+  if(lobbySolo||!soloSlot||!state.created)return false;
+  try{
+    // Two windows may have picked the same empty slot before either finished dressing.
+    if(creatingSlot&&!readSlot(localStorage,soloSlot).empty){
+      soloSlot=listSlots(localStorage).find(entry=>entry.empty).id;
+      notify('该存档已有角色，已改存到 '+soloSlot+' 号存档。');
+    }
+    if(!writeSlot(localStorage,soloSlot,state,{create:creatingSlot})){
+      $('warning').hidden=false;return false;
+    }
+    creatingSlot=false;
+    $('warning').hidden=true;
+    return true;
+  }catch{$('warning').hidden=false;return false;}
 }
 let world;
-const startScreen=createStartScreen({state,onStart(name,mode){
-  state.name=normalizeCourierName(name)||'小邮差';
-  requestedOnline=mode==='online';
-  keys.clear();
-  previous=performance.now();
-  save();
-  if(!state.created)panels.show('closet');
-  else if(requestedOnline){requestedOnline=false;online.open();}
-}});
+const startScreen=createStartScreen({
+  onSolo(slot,name){
+    const next=slot.player||loadCourier();
+    if(!next.created)next.name=normalizeCourierName(name)||'小邮差';
+    next.name||='小邮差';
+    replaceCourierState(state,next);
+    soloSlot=slot.id;creatingSlot=!!slot.empty;
+    keys.clear();previous=performance.now();
+    world.applyProfile();world.visit(state.place);
+    if(!state.created)panels.show('closet');
+  },
+  onOnline(){
+    lobbySolo=structuredClone(state);
+    keys.clear();
+    online.open();
+  },
+});
 const radar=createRadar($('compass').querySelector('canvas'));
 const keys=new Set();
 let ride,changing=false,previous=performance.now();
@@ -56,13 +94,16 @@ const panels=makePanels({state,
     if(ride)ride.paused=false;
     previous=performance.now();
     keys.clear();
-    if(page==='closet'&&requestedOnline&&state.created){
-      requestedOnline=false;
-      online.open();
-    }
   },
   onQuit(){if(!ride.order){reset();return;}ride.finished='quit';settle();},
-  onNext(){fade(()=>{endDay(state);state.place='home';save();world.goHome();},'第 '+(d.day+1)+' 天　·　清晨');},
+  onNext(){
+    if(roomSession){
+      if(world.mode!=='room'){notify('先回共同小屋，走到床边按 E 休息。');return;}
+      return confirmRoomSleep();
+    }
+    if(world.mode==='room')return sleepAlone();
+    fade(()=>{endDay(state);state.place='home';save();world.goHome();},'第 '+(d.day+1)+' 天　·　清晨');
+  },
   onHome(){
     if(ride.finished==='delivered'){world.explore();ride=null;depart('home');}
     else reset();
@@ -70,12 +111,187 @@ const panels=makePanels({state,
   onExplore(){world.explore();ride=null;},
 });
 const online=createCourierOnline({
-  getPose:()=>startScreen.active||!world?null:world.getNetworkPose(),
+  getPose:()=>startScreen.active||!world||!roomSession?null:world.getNetworkPose(),
   getName:()=>state.name||'小邮差',
   onPeers:peers=>world?.setNetworkPeers(peers),
   onStatus:()=>{},
+  onJoin:joinRoom,
+  onRoomState:receiveRoomState,
+  onLeave:leaveRoom,
+  onClose:closeRoomLobby,
   notify
 });
+function roomSpawnIndex(snapshot){
+  return Math.max(0,snapshot.participants?.findIndex(member=>member.id===snapshot.selfId)??0);
+}
+function joinRoom({mode,code,identity,roomState,personalSave,name}){
+  const fromTitle=!!lobbySolo;
+  const solo=lobbySolo||structuredClone(state),character={name:name||state.name||'小邮差',look:state.look,created:true};
+  lobbySolo=null;
+  let next;
+  try{next=loadRoomPlayer(localStorage,mode,code,identity,character,roomState,personalSave);}
+  catch{next=loadRoomPlayer(null,mode,code,identity,character,roomState,personalSave);}
+  replaceCourierState(state,next);
+  state.created=true;
+  roomSession={mode,code,identity,solo,fromTitle,house:getRoomHouse(state)};
+  roomSnapshot=roomState;
+  ride=null;keys.clear();houseShopping=false;
+  state.place='home';
+  world.applyProfile();
+  world.setRoomOccupancy(roomState.participants.length);
+  world.goHome(true,roomSpawnIndex(roomState));
+  persistRoomPlayer();
+}
+function clearSleepPanel(){
+  waitingForSleep=false;
+  if($('room-sleep').open)$('room-sleep').close();
+  world.setSleeping(false);
+}
+function updateSleepPanel(){
+  if(!waitingForSleep||!roomSnapshot)return;
+  const members=roomSnapshot.participants||[],sleeping=new Set(roomSnapshot.sleeping||[]);
+  const count=members.filter(member=>sleeping.has(member.id)).length;
+  $('room-sleep-summary').textContent=`已入睡 ${count} / ${members.length} 人`;
+  $('room-sleep-progress').max=Math.max(1,members.length);
+  $('room-sleep-progress').value=count;
+  $('room-sleep-confirm').hidden=sleeping.has(roomSnapshot.selfId);
+  const list=$('room-sleep-members');list.replaceChildren(...members.map(member=>{
+    const item=document.createElement('li'),name=document.createElement('span'),status=document.createElement('b');
+    name.textContent=member.name+(member.id===roomSnapshot.selfId?'（你）':'');
+    const asleep=sleeping.has(member.id);
+    status.textContent=asleep?'已入睡':'还醒着';
+    item.dataset.asleep=String(asleep);item.append(name,status);return item;
+  }));
+}
+function cancelRoomSleep(){
+  if(sleepFilm)return;
+  if(waitingForSleep)online.cancelSleep();
+  clearSleepPanel();
+  keys.clear();previous=performance.now();
+}
+function confirmRoomSleep(){
+  if(sleepFilm||!roomSnapshot)return;
+  waitingForSleep=true;keys.clear();
+  if(!world.setSleeping(true,roomSpawnIndex(roomSnapshot),roomSnapshot.participants.length)||!online.requestSleep()){
+    clearSleepPanel();notify('正在同步房间，请稍后再休息。');return;
+  }
+  if(!sleepFilm&&waitingForSleep){
+    updateSleepPanel();
+    if(!$('room-sleep').open)$('room-sleep').show();
+  }
+}
+$('room-sleep-cancel').onclick=cancelRoomSleep;
+$('room-sleep-confirm').onclick=confirmRoomSleep;
+$('room-sleep').addEventListener('cancel',event=>{event.preventDefault();cancelRoomSleep();});
+// The host commits the new day. The curtain can stay black while a late
+// checkpoint arrives, but no client advances its own room clock.
+function beginNight(day){
+  if(sleepFilm)return;
+  changing=true;waitingForSleep=true;keys.clear();
+  if($('room-sleep').open)$('room-sleep').close();
+  const curtain=$('curtain');
+  curtain.hidden=false;curtain.textContent='';
+  curtain.classList.add('slow-sleep');
+  const night=sleepFilm={day};
+  night.fade=setTimeout(()=>{
+    curtain.classList.add('dark');
+    night.blackAt=performance.now()+1400;
+    if(night.wake)showMorning(night.wake);
+  },ROOM_SLEEP_MS-1650);
+}
+function endNight(){
+  if(!sleepFilm)return;
+  for(const name of ['fade','wakeTimer','open','hide'])clearTimeout(sleepFilm[name]);
+  sleepFilm=null;
+  const curtain=$('curtain');
+  curtain.hidden=true;curtain.classList.remove('slow-sleep','dark');
+  changing=false;clearSleepPanel();
+  previous=performance.now();
+}
+function showMorning(wake){
+  const night=sleepFilm;
+  if(!night.blackAt){night.wake=wake;return;}
+  night.wakeTimer=setTimeout(()=>{
+    world.setSleeping(false);
+    wake();
+    const curtain=$('curtain');
+    curtain.textContent='第 '+d.day+' 天　·　清晨';
+    night.open=setTimeout(()=>{
+      curtain.classList.remove('dark');
+      night.hide=setTimeout(endNight,1400);
+    },1000);
+  },Math.max(0,night.blackAt-performance.now()));
+}
+function sleepAlone(){
+  world.setSleeping(true,0,1);
+  beginNight(d.day);
+  showMorning(()=>{endDay(state);state.place='home';save();world.goHome(true);});
+}
+function receiveRoomState(snapshot){
+  if(!roomSession)return;
+  const previousSnapshot=roomSnapshot;
+  roomSnapshot=snapshot;
+  const {dayChanged,houseChanged}=applyRoomState(state,snapshot);
+  roomSession.house=getRoomHouse(state);
+  if(snapshot.participants.length!==previousSnapshot?.participants.length)
+    world.setRoomOccupancy(snapshot.participants.length);
+  if(dayChanged){
+    if(panels.page)panels.close();
+    if(decor.active)decor.close();
+    if(emotes.active)emotes.close();
+    ride=null;keys.clear();state.place='home';
+    persistRoomPlayer();
+    beginNight(previousSnapshot?.day??snapshot.day-1);
+    showMorning(()=>{world.refresh();world.goHome(true,roomSpawnIndex(roomSnapshot));});
+    return;
+  }else if(houseChanged){
+    const canonical=roomSession.house;
+    world.refresh();
+    roomSession.house=getRoomHouse(state);
+    const repair=diffRoomHouse(canonical,roomSession.house);
+    const session=roomSession;
+    if(repair)queueMicrotask(()=>{if(roomSession===session)online.submitShared(repair);});
+    if(decor.active)decor.refresh?.();
+    persistRoomPlayer();
+  }
+  if(snapshot.sleepTransition){
+    if(!sleepFilm){
+      world.setSleeping(true,roomSpawnIndex(snapshot),snapshot.participants.length);
+      beginNight(snapshot.day);
+    }
+    return;
+  }
+  if(sleepFilm){
+    if(sleepFilm.day===snapshot.day){endNight();notify('房间成员有变化，请重新确认休息。');}
+    return;
+  }
+  if(waitingForSleep){
+    const signature=value=>JSON.stringify([value?.participants,value?.sleeping]);
+    if(signature(previousSnapshot)!==signature(snapshot)){
+      world.setSleeping(snapshot.sleeping.includes(snapshot.selfId),roomSpawnIndex(snapshot),snapshot.participants.length);
+      updateSleepPanel();
+    }
+  }
+}
+function restoreSolo(solo,returnToTitle=false){
+  endNight();clearSleepPanel();roomSnapshot=null;roomSession=null;lobbySolo=null;
+  ride=null;keys.clear();houseShopping=false;
+  replaceCourierState(state,solo);
+  world.setRoomOccupancy(1);
+  world.applyProfile();world.visit(state.place);
+  if(returnToTitle||!state.created)startScreen.show();
+}
+function leaveRoom(){
+  if(!roomSession)return;
+  const {solo,fromTitle}=roomSession;
+  persistRoomPlayer();
+  restoreSolo(solo,fromTitle);
+  if(!fromTitle)notify('已回到个人存档。');
+}
+function closeRoomLobby(){
+  if(!roomSession&&lobbySolo)restoreSolo(lobbySolo,true);
+  keys.clear();previous=performance.now();
+}
 const decor=createDecorPanel({
   state,
   onChange(){world.refresh();save();},
@@ -100,8 +316,32 @@ const emotes=createEmotePanel({
   onClose(){keys.clear();previous=performance.now();},
   notify
 });
+const savePanel=$('save-panel');
+function openSavePanel(){
+  if(controlsBlocked()||ride||roomSession||!soloSlot)return;
+  keys.clear();
+  $('slot-current').textContent='个人存档 '+String(soloSlot).padStart(2,'0')+' · '+state.name;
+  $('save-details').textContent='第 '+d.day+' 天　·　'+state.coins+' 金币　·　已投递 '+d.delivered+' 单';
+  $('save-status').textContent='进度会自动保存在本浏览器中。';
+  savePanel.showModal();
+}
+$('save-menu').onclick=openSavePanel;
+$('save-close').onclick=()=>savePanel.close();
+function manualSave(){
+  const ok=save();
+  $('save-status').textContent=ok?'已保存到个人存档 '+soloSlot+'。':'保存失败，请检查浏览器存储权限和可用空间。';
+  return ok;
+}
+$('save-now').onclick=manualSave;
+$('save-return').onclick=()=>{
+  if(!manualSave())return;
+  savePanel.close();
+  soloSlot=null;houseShopping=false;
+  replaceCourierState(state,loadCourier());
+  world.applyProfile();world.goHome();startScreen.show();
+};
 function controlsBlocked(){
-  return startScreen.active||!!panels.page||!!online.active||!!decor.active||!!emotes.active||changing;
+  return startScreen.active||savePanel.open||!!panels.page||!!online.active||!!decor.active||!!emotes.active||changing||waitingForSleep;
 }
 function show(page){
   if(controlsBlocked())return;
@@ -201,7 +441,8 @@ $('pause').onclick=()=>show('pause');
 document.querySelectorAll('[data-page]').forEach(btn=>btn.onclick=()=>show(btn.dataset.page));
 const pages={KeyL:'orders',KeyM:'map',KeyT:'map',KeyB:'bag',KeyC:'closet',KeyN:'online',KeyH:'decor',KeyG:'emotes'};
 addEventListener('keydown',e=>{
-  if(e.isComposing||changing||startScreen.active||online.active||decor.active||emotes.active||!world)return;
+  if(waitingForSleep&&e.code==='Escape'&&!changing){e.preventDefault();cancelRoomSleep();return;}
+  if(e.isComposing||changing||startScreen.active||online.active||savePanel.open||decor.active||emotes.active||waitingForSleep||!world)return;
   if(panels.page){
     if(e.code==='Escape'){e.preventDefault();if(panels.page!=='result')panels.close();}
     return;
@@ -209,6 +450,7 @@ addEventListener('keydown',e=>{
   if(['Space','ArrowUp','ArrowDown','ArrowRight','ArrowLeft','Escape'].includes(e.code))e.preventDefault();
   if(e.repeat)return;
   if(e.code==='Escape'&&ride&&!ride.finished){show('pause');return;}
+  if(e.code==='Escape'&&!ride){if(roomSession)show('online');else openSavePanel();return;}
   if(e.code==='KeyE'){interact();return;}
   if((!ride||e.code==='KeyM')&&pages[e.code]){show(pages[e.code]);return;}
   keys.add(e.code);
@@ -230,12 +472,17 @@ function updateHUD(){
   $('compass').hidden=hidden;
   if(!hidden)radar(world,ride,performance.now());
   $('toolbar').hidden=hidden||!!ride;
+  $('save-menu').hidden=!!roomSession;
   document.querySelector('[data-page="decor"]').hidden=!['home','room'].includes(m);
   $('course').hidden=!trip||m==='landing'||m==='approach';
   $('trail').hidden=!trip;
   $('target').hidden=true;
   $('hints').hidden=hidden;
   $('prompt').hidden=hidden||!!flying;
+  const minute=Math.floor(state.roomMinute??420);
+  const roomTime=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
+  $('flight-room-clock').hidden=!roomSession||!flying;
+  if(roomSession&&flying)$('flight-room-clock').textContent=`第 ${d.day} 天 · ${roomTime}`;
   const act=action();
   $('action').hidden=!act;
   if(act)$('action').textContent='E　'+act[0];
@@ -260,6 +507,12 @@ function updateHUD(){
   }
   const all=d.orders.every(o=>o.status==='delivered');
   $('location').textContent=(m==='room'?'蘑菇屋':atlas[state.place].name)+'　·　第 '+d.day+' 天';
+  const clock=$('room-clock');
+  clock.hidden=!roomSession;
+  if(roomSession){
+    const sleeping=roomSnapshot?.sleeping?.length||0;
+    clock.textContent=`房间 ${roomSession.code}　·　${roomTime}　·　休息 ${sleeping}/${roomSnapshot?.participants?.length||1}`;
+  }
   if($('courier-name'))$('courier-name').textContent=state.name;
   $('wealth').textContent='◈ '+state.coins+' 金币　　已送 '+d.orders.filter(o=>o.status==='delivered').length+' / 3';
   $('wealth-badge').hidden=d.wealthDay==null;
@@ -277,11 +530,11 @@ function updateHUD(){
     }
   }
   else if(m==='room'){
-    guide=houseShopping?['前往家具店','靠近门按 E 出屋，再按 M 飞往风铃街市。']:['我的小屋 · 扩建 '+d.houseLevel+'/3','按 H 装修小屋 · 书桌接单，床边休息。'];
+    guide=houseShopping?['前往家具店','靠近门按 E 出屋，再按 M 飞往风铃街市。']:[(roomSession?'共同小屋':'我的小屋')+' · 扩建 '+d.houseLevel+'/3',roomSession?'所有在线伙伴确认休息后一起进入明天。':'按 H 装修小屋 · 书桌接单，床边休息。'];
     if(houseShopping)target({x:0,y:.02,z:2.6},'屋门 · 出发去家具店',1.7);
   }
   else if(m==='home'&&houseShopping)guide=['购买家居','按 M 选择风铃街市，寻找主街深处左侧的橡木家具店。'];
-  else if(all)guide=['今天的包裹已全部签收','回屋到床边休息，或按 L 结束今天。'];
+  else if(all)guide=['今天的包裹已全部签收',roomSession?'回共同小屋，等所有伙伴确认休息。':'回屋到床边休息，或按 L 结束今天。'];
   else guide=d.delivered===0?['第一封明信片','按 L 接单上马，第一封信已备好。']:['今日配送','按 M 飞往街市进货，按 L 接单。'];
   $('prompt').firstElementChild.textContent=guide[0];$('prompt').lastElementChild.textContent=guide[1];
   $('hints').textContent='WASD 移动　·　Shift 奔跑　·　G 动作　·　拖动视角　·　滚轮缩放';
