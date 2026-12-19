@@ -170,16 +170,23 @@ export function createCourierChatBubble(name,text,mine=false){
 
 function nameBadge(name){
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-  ctx.font='bold 24px "Microsoft YaHei",sans-serif';
-  canvas.width=THREE.MathUtils.clamp(Math.ceil(ctx.measureText(name).width)+20,74,420);
-  canvas.height=38;
+  ctx.font='bold 26px "Microsoft YaHei",sans-serif';
+  canvas.width=THREE.MathUtils.clamp(Math.ceil(ctx.measureText(name).width)+74,134,512);
+  canvas.height=62;
+  ctx.beginPath();
+  ctx.roundRect(2,2,canvas.width-4,canvas.height-4,16);
+  ctx.fillStyle='rgba(20,56,60,.95)';
+  ctx.fill();
+  ctx.strokeStyle='#d9be83';
+  ctx.lineWidth=2;
+  ctx.stroke();
   ctx.font='bold 24px "Microsoft YaHei",sans-serif';
   ctx.textBaseline='middle';
-  ctx.textAlign='center';
-  ctx.shadowColor='rgba(8,35,35,.72)';
-  ctx.shadowBlur=5;
-  ctx.fillStyle='rgba(20,56,60,.97)';
-  ctx.fillText(name,canvas.width/2,19,canvas.width-10);
+  ctx.fillStyle='#92ded2';
+  ctx.textAlign='left';
+  ctx.fillText('✦',14,32);
+  ctx.fillStyle='#fff4d9';
+  ctx.fillText(name,43,32,canvas.width-53);
   const map=new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace;
   const sprite=new THREE.Sprite(new THREE.SpriteMaterial({
