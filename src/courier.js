@@ -1,8 +1,11 @@
-import {atlas,takeOff,bearing,wrap,airDistance,openIsland} from './story/skyRoutes.mjs';
+import {atlas,takeOff,bearing,wrap,openIsland,tapTurn,dock,undock,forecasts} from './story/skyRoutes.mjs';
+import {createFlightTeam} from './game/courierFlightTeam.js';
+import {createFlightEffects} from './game/courierFlightEffects.js';
 import {createRadar} from './game/courierAtlas.js';
 import {Vector3} from 'three';
 import {loadCourier,normalizeCourierName,startRide,advanceRide,endDay,handOver,payCourier} from './story/courierRun.mjs';
 import {readSlot,listSlots,writeSlot} from './story/courierSlots.mjs';
+import {selectDeliveryOutfit} from './story/delivery.mjs';
 import {ROOM_SLEEP_MS} from './story/courierRoomState.mjs';
 import {loadRoomPlayer,saveRoomPlayer,roomPlayerSaveRecord,replaceCourierState,getRoomHouse,diffRoomHouse,applyRoomState} from './story/courierRoomSave.mjs';
 import {createWorld} from './game/courierWorld.js';
@@ -18,7 +21,7 @@ const $=id=>document.getElementById(id);
 const state=loadCourier();
 const d=state.delivery;
 let soloSlot=null,creatingSlot=false;
-let lobbySolo=null,roomSession=null,roomSnapshot=null,waitingForSleep=false;
+let titleLobby=null,roomSession=null,roomSnapshot=null,waitingForSleep=false;
 let sleepFilm=null;
 let houseShopping=false;
 let noticeTimer;
@@ -42,7 +45,7 @@ function save(){
     persistRoomPlayer();
     return;
   }
-  if(lobbySolo||!soloSlot||!state.created)return false;
+  if(titleLobby||!soloSlot||!state.created)return false;
   try{
     // Two windows may have picked the same empty slot before either finished dressing.
     if(creatingSlot&&!readSlot(localStorage,soloSlot).empty){
@@ -70,9 +73,12 @@ const startScreen=createStartScreen({
     if(!state.created)panels.show('closet');
   },
   onOnline(){
-    lobbySolo=structuredClone(state);
     keys.clear();
-    online.open();
+    panels.show('closet',{onOnlineLook(draft){
+      if(!draft){startScreen.show();return;}
+      titleLobby={solo:structuredClone(state),...draft};
+      online.open();
+    }});
   },
 });
 const radar=createRadar($('compass').querySelector('canvas'));
@@ -80,8 +86,8 @@ const keys=new Set();
 let ride,changing=false,previous=performance.now();
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const panels=makePanels({state,
-  onStart(id){
-    const trip=startRide(state,id,state.place);
+  onStart(id,forecast){
+    const trip=startRide(state,id,state.place,forecast);
     if(!trip)return;
     if(ride?.finished)world.visit(state.place);
     launch(trip);
@@ -90,8 +96,12 @@ const panels=makePanels({state,
   nearShop(){notify('从街市入口出发，左手第一间红白棚就是恬恬商店。');},
   onSave(){world.refresh();save();},
   onLook:(profile,angle)=>world.showLook(profile,angle),
-  onClose(page){
+  onClose(page,confirm){
     if(page==='closet')world.hideLook();
+    if(page==='air-stop'&&ride?.stop){
+      const trade=ride.stop.kind==='merchant'&&confirm;
+      if(undock(ride,state,confirm)&&trade)save();
+    }
     if(ride)ride.paused=false;
     previous=performance.now();
     keys.clear();
@@ -112,10 +122,12 @@ const panels=makePanels({state,
   onExplore(){world.explore();ride=null;},
 });
 const chat=createCourierChat({send:text=>online.sendChat(text),clearKeys:()=>keys.clear()});
+const flightTeam=createFlightTeam();
+const flightEffects=createFlightEffects();
 const online=createCourierOnline({
-  getPose:()=>startScreen.active||!world||!roomSession?null:world.getNetworkPose(),
+  getPose:()=>startScreen.active||!world||!roomSession?null:flightTeam.pose(world.getNetworkPose()),
   getName:()=>state.name||'小邮差',
-  onPeers:peers=>world?.setNetworkPeers(peers),
+  onPeers:peers=>{flightTeam.peers(peers);world?.setNetworkPeers(peers);},
   onChat:entry=>{chat.receive(entry);world?.showNetworkChat(entry);},
   onStatus:()=>{},
   onJoin:joinRoom,
@@ -129,13 +141,19 @@ function roomSpawnIndex(snapshot){
   return Math.max(0,snapshot.participants?.findIndex(member=>member.id===snapshot.selfId)??0);
 }
 function joinRoom({mode,code,identity,roomState,personalSave,name,creating=false}){
-  const fromTitle=!!lobbySolo;
-  const solo=lobbySolo||structuredClone(state),character={name:name||state.name||'小邮差',look:state.look,created:true};
-  const needsCustomization=Boolean(creating);
-  lobbySolo=null;
+  const fromTitle=!!titleLobby;
+  const solo=titleLobby?.solo||structuredClone(state);
+  const character={name:name||state.name||'小邮差',look:titleLobby?.look||state.look,created:true};
+  const needsCustomization=creating&&!fromTitle;
   let next;
   try{next=loadRoomPlayer(localStorage,mode,code,identity,character,roomState,personalSave);}
   catch{next=loadRoomPlayer(null,mode,code,identity,character,roomState,personalSave);}
+  // Existing residents keep their saved look and equipped outfit unless explicitly changed.
+  if(titleLobby?.useForSaved){
+    next.look={...titleLobby.look};
+    selectDeliveryOutfit(next.delivery,'courier');
+  }
+  titleLobby=null;
   replaceCourierState(state,next);
   state.created=true;
   roomSession={mode,code,identity,solo,fromTitle,needsCustomization,house:getRoomHouse(state)};
@@ -279,7 +297,7 @@ function receiveRoomState(snapshot){
   }
 }
 function restoreSolo(solo,returnToTitle=false){
-  endNight();clearSleepPanel();roomSnapshot=null;roomSession=null;lobbySolo=null;
+  endNight();clearSleepPanel();roomSnapshot=null;roomSession=null;titleLobby=null;
   ride=null;keys.clear();houseShopping=false;
   replaceCourierState(state,solo);
   world.setRoomOccupancy(1);
@@ -287,6 +305,7 @@ function restoreSolo(solo,returnToTitle=false){
   if(returnToTitle||!state.created)startScreen.show();
 }
 function leaveRoom(){
+  flightTeam.reset();
   chat.reset();
   world.clearNetworkChat();
   if(!roomSession)return;
@@ -296,7 +315,7 @@ function leaveRoom(){
   if(!fromTitle)notify('已回到个人存档。');
 }
 function closeRoomLobby(){
-  if(!roomSession&&lobbySolo)restoreSolo(lobbySolo,true);
+  if(!roomSession&&titleLobby)restoreSolo(titleLobby.solo,true);
   keys.clear();previous=performance.now();
   if(roomSession?.needsCustomization){
     roomSession.needsCustomization=false;
@@ -382,18 +401,19 @@ function show(page){
   panels.show(page);
 }
 function launch(trip){
+  flightEffects.start();
   keys.clear();ride=trip;state.journeys++;save();world.begin(ride);
-  previous=performance.now();notify('按住 W 飞行，按住 F 对准目标');
+  previous=performance.now();notify(forecasts[ride.forecast].name+' · 按住 W 起飞，F 辅助导航');
 }
-function depart(to){
+function depart(to,forecast){
   if(ride){
     if(ride.order||!openIsland(state,to)||world.mode!=='ride'||ride.to===to)return;
-    const updated=takeOff(state,ride.to,to);
-    const {x,y,z,yaw,energy}=ride;
-    Object.assign(updated,{x,y,z,yaw,energy,origin:{x,y,z},distance:airDistance(ride,updated.target),left:airDistance(ride,updated.target),obstacles:[],rings:[]});
+    const updated=takeOff(state,ride.to,to,null,forecast,ride);
+    updated.bonus=ride.bonus;
+    updated.recovered=ride.recovered;
     ride=updated;world.retarget(ride);notify('已改道 · 按住 F 对准新目标');return;
   }
-  const trip=takeOff(state,state.place,to);
+  const trip=takeOff(state,state.place,to,null,forecast);
   if(trip)launch(trip);
 }
 function reset(){fade(()=>{ride=null;world.visit(state.place);});}
@@ -422,6 +442,12 @@ function settle(){
 function action(){
   if(controlsBlocked())return;
   const m=world.mode,p=world.player.position;
+  if(m==='ride'&&ride.nearStop&&!ride.finished){
+    return [ride.nearStop.kind==='merchant'?'停靠气球商人':'停靠隐秘宝岛',()=>{
+      if(!dock(ride))return;
+      keys.clear();ride.paused=true;panels.show('air-stop');
+    }];
+  }
   if(m==='home'){
     const {doorPosition,doorCollider,mailbox}=world.yard;
     if(Math.abs(p.x-doorPosition.x)<doorCollider.w+.21&&p.z>=doorPosition.z&&p.z-doorPosition.z<1.23)
@@ -467,6 +493,10 @@ addEventListener('keydown',e=>{
   if(e.code==='Escape'&&ride&&!ride.finished){show('pause');return;}
   if(e.code==='Escape'&&!ride){if(roomSession)show('online');else openSavePanel();return;}
   if(e.code==='KeyE'){interact();return;}
+  if(world.mode==='ride'&&ride&&!ride.finished){
+    const side=({KeyA:1,ArrowLeft:1,KeyD:-1,ArrowRight:-1})[e.code];
+    if(side)tapTurn(ride,side,performance.now());
+  }
   if((!ride||e.code==='KeyM')&&pages[e.code]){show(pages[e.code]);return;}
   keys.add(e.code);
 });
@@ -485,6 +515,7 @@ function updateHUD(){
   const hidden=controlsBlocked();
   chat.update(!!roomSession&&(!hidden||waitingForSleep&&!changing),online.status.count,waitingForSleep);
   const trip=!!flying&&!hidden;
+  flightEffects.update(trip&&m==='ride'?ride:null);
   $('compass').hidden=hidden;
   if(!hidden)radar(world,ride,performance.now());
   $('toolbar').hidden=hidden||!!ride;
@@ -516,8 +547,8 @@ function updateHUD(){
     $('timer').classList.toggle('urgent',duty&&ride.remaining<7);
     const delta=wrap(bearing(ride,ride.target)-ride.yaw),dy=ride.target.y+3-ride.y;
     const guidance=Math.abs(delta)>.16?(delta>0?'↶ 左转':'右转 ↷'):dy>5?'↑ 空格升高':dy< -5?'↓ Q 降低':'◆ 航向正确';
-    $('course').textContent=guidance;
-    $('hints').textContent=m==='approach'?(duty?'正在降落，计时暂停　·　落地后骑向收件人':'正在降落　·　落地后自动下马'):m==='landing'?'WASD 骑向收件人　·　靠近后按 E 交货':'W/S 前进后退　A/D 转向　空格升高　Q 降低　Shift 冲刺　F 对准';
+    $('course').textContent=ride.warning?.risk?'⚡ 避开雷暴核心':ride.warning?'保持航向 · 沿外围穿过':guidance;
+    $('hints').textContent=m==='approach'?(duty?'正在降落，计时暂停　·　落地后骑向收件人':'正在降落　·　落地后自动下马'):m==='landing'?'WASD 骑向收件人　·　靠近后按 E 交货':'W 前进　S 悬停　A/D 转向 · 双击闪避　空格上升　Q 俯冲　Shift 冲刺　F 导航';
     if(m==='landing')target(world.recipient,world.isle.name+' · 收件人',2.24);
     return;
   }
@@ -567,9 +598,12 @@ function frame(now){
     if(ride.finished)settle();
   }
   world.draw(dt,startScreen.active?{}:c,blocked&&!startScreen.active,startScreen.active);
+  flightTeam.update(roomSession?ride:null,world.mode,controlsBlocked(),now);
   online.update(now);
   if(ride?.arrived&&!ride.order&&world.mode!=='approach'){
-    state.place=world.location;ride=null;keys.clear();save();notify('抵达'+atlas[state.place].name);
+    const extra=ride.bonus;
+    state.coins+=extra;
+    state.place=world.location;ride=null;keys.clear();save();notify('抵达'+atlas[state.place].name+(extra?' · 飞行奖金 +'+extra+' 金币':''));
   }
   updateHUD();
   requestAnimationFrame(frame);

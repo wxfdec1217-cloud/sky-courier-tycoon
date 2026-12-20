@@ -1,0 +1,30 @@
+.wind-chart {display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.wind-chart button {display:grid;grid-template-columns:auto 1fr;gap:3px 12px;text-align:left;padding:11px 14px;justify-items:start;border-radius:11px;box-shadow:none}
+.wind-chart button span {font:32px Georgia;grid-row:span 2;line-height:1.1;color:#ae692f}
+.wind-chart button[aria-pressed=true] {background:linear-gradient(125deg,#123f40,#236357);color:#fff7da;border-color:#bf8d48;box-shadow:inset 0 0 0 2px #f6d08455}
+.wind-chart button[aria-pressed=true] span {color:#ffda8b}
+.wind-chart button small {font-size:13px;opacity:.92;font-weight:400;line-height:1.44}
+.map:has(.wind-chart) .chart {height:clamp(335px,51vh,500px)}
+.chart-discoveries {font-size:14px;color:#7b4c18;background:#dab66130;border:1px solid #bb8d4847;padding:7px 9px;border-radius:8px}
+#flight-mist {position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,#fff3,#edfaff8c 60%,#fff 100%);z-index:1}
+#flight-instruments {margin-top:7px;border-top:1px solid #ffedc336;padding-top:6px;font-size:13px;font-variant-numeric:tabular-nums}
+#flight-instruments div {display:flex;justify-content:space-between;line-height:1.65}
+#flight-instruments b {color:#ffdf97}
+#flight-audio {position:fixed;top:calc(var(--gap) + 58px);right:var(--gap);font-size:13px;padding:6px 11px;pointer-events:auto}
+#sky-signal {position:fixed;z-index:3;top:8%;left:50%;transform:translateX(-50%);color:#fff9ed;font-weight:bold;
+  background:linear-gradient(120deg,#213a50f0,#22495bef);border:1px solid #fff0b7;box-shadow:0 3px 14px #20323450;
+  border-radius:24px;padding:9px 21px;letter-spacing:.045em;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+#sky-signal[data-tone=danger] {background:linear-gradient(120deg,#78213b,#a44237);border-color:#ffeaa7;color:#ffefbd}
+#sky-signal[data-tone=edge] {background:#125a51ee}
+@media(max-width:850px){
+  .wind-chart {gap:4px}
+  .wind-chart button {padding:8px 5px;grid-template-columns:1fr;justify-items:center;text-align:center;font-size:14px;align-content:start}
+  .wind-chart button span {font-size:23px}
+  .wind-chart button small {font-size:11px}
+  #flight-instruments {font-size:11px}
+  #sky-signal {top:16%;padding:7px 12px;font-size:14px}
+}
+@media(max-width:720px){
+  #sky-signal {left:auto;right:8px;transform:none;top:110px;font-size:12px}
+  #flight-audio {top:63px;right:8px}
+}

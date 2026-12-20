@@ -95,9 +95,52 @@ function tack(horse){
   return parcel;
 }
 
+// Keep the original feather pairs, but let primaries trail behind the
+// shoulder on each stroke. Each group is baked to a single draw call.
+function articulateWing(wing){
+  const side=Math.sign(wing.position.x);
+  const elbow=new THREE.Group(),wrist=new THREE.Group(),tip=new THREE.Object3D();
+  wing.position.z=.453;
+  elbow.position.set(.66*side,.044,-.05);
+  wrist.position.set(.48*side,.041,-.066);
+  const feathers=[...wing.children];
+  for(const [index,feather] of feathers.entries()){
+    const i=index>>1,covert=index%2;
+    const joint=i<3?wing:i<6?elbow:wrist;
+    if(covert){
+      feather.material=material(i%2?'#ffedc9':'#ffcf80');
+      feather.scale.z*=1.17;
+    }else{
+      // A little curl along the leading edge and tapered, overlapping tips.
+      const positions=feather.geometry.attributes.position;
+      for(let j=0;j<positions.count;j++){
+        const z=positions.getZ(j);
+        positions.setX(j,positions.getX(j)*(1+.23*z)+side*z*z*.20);
+        positions.setY(j,positions.getY(j)-.47*z*z);
+      }
+      feather.geometry.computeVertexNormals();
+      feather.scale.x*=1.12;
+      feather.scale.z*=1+.02*i;
+    }
+    if(joint!==wing){
+      feather.position.sub(elbow.position);
+      if(joint===wrist)feather.position.sub(wrist.position);
+      joint.add(feather);
+    }
+    if(index===feathers.length-2){
+      // Mark the physical end of the longest primary before batching.
+      feather.updateMatrix();
+      tip.position.set(.2*side,-.47,-1).applyMatrix4(feather.matrix);
+      wrist.add(tip);
+    }
+  }
+  wing.add(elbow);elbow.add(wrist);
+  return {wing,elbow,wrist,tip,side};
+}
+
 export function createCourierRide(player){
   const root=new THREE.Group();
-  const {horse,update}=makeIslandPegasus();
+  const {horse}=makeIslandPegasus();
   root.name='courier-mount';
   root.add(horse);
   const surface=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.73});
@@ -144,12 +187,12 @@ export function createCourierRide(player){
     return knee;
   });
   const parcel=tack(horse);
-  for(const wing of wings){
-    wing.position.z=.453;
-    wing.visible=true;
-  }
-  for(const joint of [horse,parcel,head,tailPivot,...limbs,...knees,...wings])bake(joint,surface,palettes);
+  const fans=wings.map(articulateWing);
+  const joints=fans.flatMap(({wing,elbow,wrist})=>[wing,elbow,wrist]);
+  for(const joint of [horse,parcel,head,tailPivot,...limbs,...knees,...joints])bake(joint,surface,palettes);
   let flying=false,seated=false,previousTime,cycle=0;
+  let wingPhase=0,dive=0,accel=0,roll=0;
+  const seat=new THREE.Vector3();
   function setPegasus(unlocked){
     if(flying===!!unlocked)return;
     flying=!!unlocked;
@@ -189,33 +232,71 @@ export function createCourierRide(player){
     pose(0);
     seated=false;
   }
-  function tick(time,speed=0,air=0,bank=0){
+  function tick(time,speed=0,air=0,bank=0,motion=null){
     const dt=clamp(time-(previousTime??time),0,.10);
     previousTime=time;
     const lift=clamp(air,0,1);
     const stride=clamp(speed,0,1)*(1-lift);
+    const dodge=motion?.dodgeLean??0;
+    const soaring=smoothstep(speed,.45,1);
+    const rising=clamp(-root.rotation.x*3,0,1);
+    const diving=motion?Number(!!motion.diving):smoothstep(root.rotation.x,.16,.38);
+    dive=lift?THREE.MathUtils.damp(dive,diving,8,dt):0;
+    accel=lift?THREE.MathUtils.damp(accel,motion?.boosting?1:motion?.momentum??0,7,dt):0;
+    const targetRoll=-clamp(.30*bank+.60*dodge,-.78,.78);
+    roll=lift?THREE.MathUtils.damp(roll,targetRoll,18,dt):0;
     cycle+=dt*(6.6+5.68*speed);
-    update(time,lift);
+    // Alternate strong beats with glides. A climbing mount always beats
+    // against the air while a diving one sweeps its primaries back.
+    wingPhase+=dt*(6.5+2.7*rising+1.3*accel);
+    const glide=soaring*(1-rising)*smoothstep(Math.sin(time*1.72),.04,.85);
+    const force=(1-.91*dive)*(1-.89*glide)*(1-.38*accel);
+    const beat=Math.sin(wingPhase);
+    for(const {side,wing,elbow,wrist} of fans){
+      const low=clamp(-side*roll,0,.7);
+      const stroke=.16+.52*beat*force-.25*dive+.18*low;
+      const sweep=.04+.62*dive+.17*accel+.34*low;
+      wing.rotation.set(0,side*lerp(1.02,sweep,lift),side*lerp(-.37+Math.sin(time*2.3)*.06,stroke,lift),'YXZ');
+      wing.scale.x=lerp(.67,1.06-.15*dive,lift);
+      elbow.rotation.set(.08*dive,side*.18*dive,side*lift*(-.07+.24*Math.sin(wingPhase-.97)*force));
+      wrist.rotation.set(-.08*force*beat*lift,side*lift*(.12*dive+.07*force*beat),
+        side*lift*(.12+.26*Math.sin(wingPhase-1.96)*force));
+    }
     const bounce=stride*Math.sin(2*cycle);
-    horse.position.y=.023*bounce+.011*stride;
-    horse.rotation.set(.019*bounce,0,-.173*bank);
-    head.rotation.x=.025*Math.sin(2.49*time)-.056*bounce-.084*lift;
-    head.rotation.y=.054*Math.sin(1.61*time)*(1-speed);
-    tailPivot.rotation.x=.21*stride+.65*lift;
-    tailPivot.rotation.z=.1*Math.sin(time*4.4)+.17*bank;
+    // Rotate about the ribcage, not the hooves. The position sent to
+    // collision and navigation remains fixed during the banking pose.
+    const heave=-.055*lift*force*Math.sin(wingPhase-.65);
+    horse.position.x=1.15*Math.sin(roll);
+    horse.position.y=.023*bounce+.011*stride+heave+1.15*(1-Math.cos(roll));
+    horse.rotation.set(.019*bounce+.024*lift*beat*force,0,roll);
+    head.rotation.x=.025*Math.sin(2.49*time)-.056*bounce-.084*lift+.14*dive+.082*accel;
+    head.rotation.y=.054*Math.sin(1.61*time)*(1-speed)-.18*roll;
+    tailPivot.rotation.x=.21*stride+lift*(.65+.29*dive+.14*accel+.056*Math.sin(wingPhase-.4));
+    tailPivot.rotation.z=.1*Math.sin(time*4.4)-.44*roll;
     tail.rotation.z=.042*Math.sin(time*5);
     for(const [i,limb] of limbs.entries()){
       const front=i%2===1;
       const phase=cycle+(i===0||i===3?0:Math.PI)+(front?.25:-.25);
       const bend=Math.max(0,Math.cos(phase))*(front?.83:-.71);
-      limb.rotation.x+=stride*(.57*Math.sin(phase)-bend*.48);
-      knees[i].rotation.x=bend*stride+lift*(front?.61:-.45);
+      // Bring the foreknees forward under the chest and trail the hind
+      // fetlocks aft, keeping the two pairs of hooves clear of each other.
+      const reach=(i<2?1:-1)*(.08+.042*Math.sin(wingPhase-.5));
+      const upper=front?-.42+.30*dive:-.08+.55*dive;
+      const lower=front?1.78-.10*dive:1.02-.34*dive;
+      limb.rotation.x=stride*(.57*Math.sin(phase)-bend*.48)+lift*(upper+reach);
+      knees[i].rotation.x=bend*stride+lift*(lower-.52*reach);
     }
     if(seated){
-      player.rotation.x=.06+.07*speed+.018*bounce;
-      player.rotation.z=.069*bank;
-      player.userData.body.position.y=.064+.009*bounce;
+      const {body,hips,eyes}=player.userData;
+      const tuck=lift*clamp(.65*dive+.51*accel+.22*Math.abs(roll),0,1);
+      player.rotation.x=.06+.07*speed+.018*bounce+.235*tuck;
+      player.rotation.z=-.21*roll;
+      body.position.y=.064+.009*bounce;
+      // Hips stay over the saddle as the upper body leans into a sprint.
+      seat.set(0,(hips+body.position.y)*player.scale.y,0).applyQuaternion(player.quaternion);
+      player.position.set(-seat.x,1.59-seat.y,-.083-seat.z);
+      for(const eye of eyes)eye.scale.y=time%4.36<.14?.012:.085;
     }
   }
-  return {root,setPegasus,setParcel,mount,tick,dismount};
+  return {root,setPegasus,setParcel,mount,tick,dismount,wingTips:fans.map(fan=>fan.tip)};
 }

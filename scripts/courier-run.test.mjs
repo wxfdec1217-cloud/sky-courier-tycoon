@@ -136,7 +136,7 @@ test('timeouts before or after landing and broken parcels all allow a retry with
   const state = confirmed(), d = state.delivery, balance = state.coins;
   let previous;
   for (const outcome of ['brake', 'wait', 'crash']) {
-    const ride = firstRide(state);
+    const ride = startRide(state,d.orders[0].id,'home',outcome==='crash'?'tempest':'cloud');
     if (previous) assert.equal(payCourier(state, previous), null);
     if (outcome === 'wait') {
       fly(ride);
@@ -147,9 +147,11 @@ test('timeouts before or after landing and broken parcels all allow a retry with
       ride.paused = false;
     }
     if (outcome === 'crash') {
-      // Place the horse against actual moving storm and flock positions, not the old lane.
+      // Only the charged core of a thunderhead should hurt the parcel.
       const hp = ride.hp;
-      for (const [i, obstacle] of ride.obstacles.slice(0, hp).entries()) {
+      const storms = ride.obstacles.filter(o=>o.kind==='storm');
+      assert.ok(storms.length>=hp);
+      for (const [i, obstacle] of storms.slice(0, hp).entries()) {
         Object.assign(ride, hazardPosition(ride, obstacle));
         advanceRide(ride, {}, 1/60);
         assert.equal(obstacle.hit, true);
@@ -246,11 +248,12 @@ test('steering and altitude can leave the route; aim realigns but does not fly w
   assert.ok(ride.left < ride.distance);
 });
 
-test('wind, updrafts and showers affect physical motion once; hazards also guard the descent', () => {
+test('wind, updrafts and showers affect physical motion once; the final approach is clear', () => {
   const ride = firstRide(confirmed());
-  assert.equal(ride.obstacles.at(-1).kind, 'squall');
-  assert.ok(ride.obstacles.some(o => o.kind === 'birds'));
-  assert.ok(ride.obstacles.some(o => o.kind === 'storm'));
+  assert.ok(ride.obstacles.every(o=>o.kind==='cloud'));
+  const storm=takeOff(confirmed(),'home','风车小屋',null,'tempest');
+  assert.ok(storm.obstacles.some(o=>o.kind==='storm'));
+  assert.ok(storm.obstacles.every(o=>o.d+o.radius<=storm.distance-23));
   const clear = structuredClone(ride);
   advanceRide(clear, {forward: true}, .8);
   for (const type of ['gust', 'updraft', 'shower']) {

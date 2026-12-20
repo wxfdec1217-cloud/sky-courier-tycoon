@@ -42,6 +42,8 @@ export function sanitizeCourierPose(value){
     space,x:value.x,y:value.y,z:value.z,yaw:wrap(value.yaw),
     mounted:value.mounted===true,air:numberIn(value.air,0,1,value.space==='air'?1:0),
     speed:numberIn(value.speed,0,48),pitch:numberIn(value.pitch,-.8,.8),lean:numberIn(value.lean,-1,1),
+    dodgeLean:numberIn(value.dodgeLean,-1,1),diving:value.diving===true,
+    boosting:value.boosting===true,momentum:numberIn(value.momentum,0,1),
     pegasus:value.pegasus===true,parcel:value.parcel===true,look:cleanLook(value.look),
     sleeping,
     emote:space!=='air'&&value.mounted!==true&&!sleeping&&numberIn(value.speed,0,48)<=.22?
@@ -356,7 +358,7 @@ export function createCourierPeers(scene,project,walk){
       }else if(entry.mounted){
         entry.renderedEmote=null;
         entry.saddle.root.rotation.x=pose.pitch;
-        entry.saddle.tick(clock,Math.min(1,pose.speed/13),pose.air,pose.lean);
+        entry.saddle.tick(clock,Math.min(1,pose.speed/13),pose.air,pose.lean,pose);
       }else{
         const remoteEmote=pose.emote&&pose.speed<=.22?pose.emote:null;
         if(entry.emote&&!remoteEmote)resetCourierEmote(entry.actor);

@@ -1,0 +1,21 @@
+#flight-team {
+  margin-top:7px;padding-top:5px;border-top:1px dashed #e7c38161;
+  color:#ffedc9;font-size:13px;line-height:1.55;font-variant-numeric:tabular-nums
+}
+#flight-team div {display:flex;gap:6px;justify-content:space-between}
+#flight-team b {flex:none;color:#ffda8c}
+#flight-team span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+#flight-team div+div b,#flight-team[data-escort=true] div+div span {color:#9defdb}
+#flight-finish {
+  position:fixed;z-index:3;right:var(--gap);top:calc(var(--gap) + 70px);
+  padding:10px 16px;max-width:min(275px,45vw);border:1px solid #e7c381d9;border-radius:14px;
+  color:#fff5da;background:linear-gradient(115deg,#113735f5,#183c38ed);box-shadow:0 4px 16px #10181c36;
+  pointer-events:none;text-align:center;font-size:14px;font-variant-numeric:tabular-nums
+}
+#flight-finish b {font:700 17px/1.65 var(--serif);color:#ffda8c}
+#flight-finish div {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:830px) {
+  #flight-team {font-size:12px}
+  #flight-finish {top:auto;bottom:120px;right:9px;padding:6px 12px;max-width:60vw;font-size:12px}
+  #flight-finish b {font-size:14px}
+}

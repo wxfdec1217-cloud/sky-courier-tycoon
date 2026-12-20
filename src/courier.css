@@ -277,6 +277,13 @@ dialog.closet::backdrop {background:transparent;backdrop-filter:none}
 .row button.swatch.selected {box-shadow:0 0 0 2px var(--pine)}
 .closet .foot {margin-top:10px}
 .closet .primary {font-size:17px;width:100%;padding:11px}
+.closet .apply-look {display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;color:var(--pine);cursor:pointer}
+.apply-look input {margin:0;width:17px;height:17px;accent-color:var(--pine);cursor:pointer}
+.closet .online-actions {display:grid;grid-template-columns:auto 1fr;gap:8px}
+.online-actions button {padding-inline:12px}
+@media(max-width:400px){
+  .closet .online-actions button {padding-inline:6px;font-size:14px;min-width:0}
+}
 @media (max-height:740px) {
   dialog {--pad:20px}
   .row {padding:4px 0}

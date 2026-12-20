@@ -10,6 +10,7 @@ import {makeSkyEnvironment} from './skyIslandLighting.js';
 import {createCourierRoom} from './courierRoom.js';
 import {createCourierIsle} from './courierIsles.js';
 import {createCourierRide} from './courierRide.js';
+import {makeSlipstream} from './courierSlipstream.js';
 import {createCourierPlace} from './courierPlaces.js';
 import {atlas} from '../story/skyRoutes.mjs';
 import {seasons} from './courierSeasons.js';
@@ -77,6 +78,8 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   const sleepRoomBackground=new THREE.Color('#d8d0c5');
   const player=traveller(false,outfitFor(state)),saddle=createCourierRide(player),horse=saddle.root;
   scene.add(horse,player);
+  const slipstream=makeSlipstream(scene,saddle.wingTips);
+  let lensRoll=0,lensRush=0;
   let lookKey=JSON.stringify(outfitFor(state));
   function dress(profile){
     const style=outfitFor(profile),id=JSON.stringify(style);
@@ -211,6 +214,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     if(sleeping)setSleeping(false);
     stopEmote();
     mode=next;canvas.dataset.mode=mode;
+    if(mode!=='ride')slipstream.reset();
     orbit.enabled=['home','room','explore','landing','town'].includes(mode);
     arm.reset();
   }
@@ -219,7 +223,14 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     renderer.setPixelRatio(Math.min(1.5,devicePixelRatio,Math.sqrt(2160000/(w*h))));
     renderer.setSize(w,h);
     for(const c of [camera,view,portrait,openingCamera,decorCamera,sleepCamera]){c.aspect=w/h;c.updateProjectionMatrix();}
-    portrait.setViewOffset(w,h,w<=760?0:Math.min(w*.226,265),w<=760?h*.255:0,w,h);
+    // Keep hats and boots inside the free space beside (or above) dialog.closet.
+    const stacked=w<=720;
+    const panelWidth=Math.min(480,Math.max(400,w*.42))+Math.min(100,w*.05);
+    portrait.fov=stacked?77:41;
+    portrait.zoom=stacked?1:Math.min(1,1.48*(w-panelWidth)/h);
+    portrait.position.set(.08,1.41,stacked?5.36:4.74);
+    portrait.lookAt(.04,1.06,1.22);
+    portrait.setViewOffset(w,h,stacked?0:panelWidth/2,stacked?h*.30:0,w,h);
     decorCamera.setViewOffset(w,h,w<=760?0:-Math.min(w*.16,225),w<=760?-h*.14:0,w,h);
   }
   resize();window.addEventListener('resize',resize);
@@ -452,10 +463,6 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     player.position.set(.04,islandHeight(.04,1.22),1.22);
     player.rotation.set(0,angle+.08,0);
     walk(player,clock,false);
-    portrait.fov=innerWidth<=760?57:36;
-    portrait.updateProjectionMatrix();
-    portrait.position.set(.08,1.41,innerWidth<=760?5.36:4.74);
-    portrait.lookAt(.04,.98,1.22);
   }
   function hideLook(){
     if(!preview)return;
@@ -486,6 +493,8 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   }
   function navigate(g){
     ride=g;
+    lensRush=lensRoll=0;
+    slipstream.reset();
     road?.dispose();
     road=buildAirspace(g);
     space.skyMap.add(road.root,archipelago.root);
@@ -498,19 +507,29 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     const g=ride;
     space.update(g,horse.position);
     const p=horse.position,altitude=p.y;
-    p.y+=.13*Math.sin(clock*5.4);
+    p.y+=.048*Math.sin(clock*3.6);
     const yaw=g.yaw+destination.angle,x=Math.sin(yaw),z=Math.cos(yaw);
-    horse.rotation.set(-g.vertical*.025,yaw,0,'YXZ');
+    const pitch=THREE.MathUtils.clamp(-g.vertical*.029,-.34,.46);
+    horse.rotation.set(pitch,yaw,0,'YXZ');
     networkSpeed=Math.abs(g.speed);
-    saddle.tick(clock,Math.min(Math.abs(g.speed)/13,1),1,g.lean);
+    saddle.tick(clock,Math.min(networkSpeed/13,1),1,g.lean,g);
     const near=1-smooth(g.left,17,62);
     const glide=smooth(g.left,14,51)*(1-smooth(g.left,64,106));
-    const height=3.65+near*1.4+glide*2.05;
-    const boom=7.4+glide*3.25;
+    const dodge=g.dodgeLean||0;
+    const rush=Math.max(g.boosting?1:0,g.momentum||0,g.diving?.68:0);
+    lensRush=THREE.MathUtils.damp(lensRush,rush,g.boosting?8:4,dt);
+    lensRoll=THREE.MathUtils.damp(lensRoll,.032*g.lean+.07*dodge,10,dt);
+    const height=3.65+near*1.4+glide*2.05+.19*lensRush;
+    const boom=7.4+glide*3.25+.52*lensRush;
     view.position.set(p.x-x*boom,altitude+height,p.z-z*boom);
-    view.lookAt(p.x+x*7,altitude+.86+g.vertical*.19-near*2+glide*1.76,p.z+z*7);
-    view.fov=THREE.MathUtils.damp(view.fov,g.boosting?63:53,5,dt);
+    // Look just into a bank. Ease out the tilt ahead of the landing camera.
+    const ahead=(g.lean*.74+dodge*.47)*(1-near);
+    view.lookAt(p.x+x*7+z*ahead,altitude+.86-pitch*5.2-near*2+glide*1.76,p.z+z*7-x*ahead);
+    view.rotateZ(lensRoll*(1-near));
+    const fov=52+2*smooth(networkSpeed,2,18)+9*lensRush+2*Math.abs(dodge);
+    view.fov=THREE.MathUtils.damp(view.fov,fov,7,dt);
     view.updateProjectionMatrix();
+    slipstream.update(g,dt,view);
     archipelago.update(g);road.update();
     if(g.arrived){
       const timed=!!g.order,{pad}=destination;
@@ -662,7 +681,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     }
     const air=mode==='ride'||mode==='approach';
     const blend=mode==='approach'?1-smooth(descent.progress??0,0,.95):air?1:0;
-    const rain=air&&ride.event.type==='shower'&&ride.event.duration>0;
+    const rain=air&&ride.event?.type==='shower'&&ride.event.duration>0;
     const region=preview?'meadow':(ride?.target??atlas[location]).routeId;
     const routeShade=rain?.62:region==='moon'?.72:region==='aurora'?.49:0;
     const shade=sharedTime?Math.max(timeShade,routeShade):routeShade||timeShade;

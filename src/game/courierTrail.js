@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import {hazardPosition,bearing,airDistance} from '../story/skyRoutes.mjs';
+import {bearing,airDistance} from '../story/skyRoutes.mjs';
+import {createEncounters} from './courierEncounters.js';
+import {createWeatherBanks} from './courierClouds.js';
 
 const tau=2*Math.PI;
 function put(group,geometry,material,x,y,z,sx=1,sy=1,sz=1){
@@ -12,7 +14,10 @@ function dispose(group){
   const resources=new Set();
   group.traverse(o=>{
     if(o.geometry)resources.add(o.geometry);
-    if(o.material)resources.add(o.material);
+    if(o.material){
+      resources.add(o.material);
+      if(o.material.map)resources.add(o.material.map);
+    }
     if(o.isInstancedMesh)resources.add(o);
   });
   resources.forEach(r=>r.dispose());
@@ -45,6 +50,7 @@ export function buildAirspace(g){
   const root=new THREE.Group();
   const gold=solid('#ffb530'),ivory=glow('#ffef94'),aqua=glow('#96fff4');
   gold.emissive.set('#b15013');
+  const amber=glow('#ff8456'),pearl=glow('#fff7d0');
   const halo=new THREE.TorusGeometry(2.35,.118,10,56),fine=new THREE.TorusGeometry(2.61,.027,6,48);
   const gem=new THREE.OctahedronGeometry(.24);
   const heading=bearing(g.origin,g.target);
@@ -52,37 +58,13 @@ export function buildAirspace(g){
     const mesh=new THREE.Group();
     root.add(mesh);
     mesh.position.set(item.x,item.y+1.42,item.z);mesh.rotation.y=heading;
-    put(mesh,halo,gold,0,0,0);put(mesh,fine,ivory,0,0,0);
-    for(let k=0;k<8;k++)put(mesh,gem,k%2?aqua:ivory,Math.sin(k*tau/8)*2.37,Math.cos(k*tau/8)*2.37,0);
+    const bonus=item.kind==='bonus';
+    put(mesh,halo,bonus?amber:gold,0,0,0);put(mesh,fine,bonus?pearl:ivory,0,0,0);
+    for(let k=0;k<8;k++)put(mesh,gem,bonus?pearl:k%2?aqua:ivory,Math.sin(k*tau/8)*2.37,Math.cos(k*tau/8)*2.37,0);
     return {item,mesh};
   });
-  const puff=new THREE.SphereGeometry(1,12,8);
-  const purple=solid('#54466d'),blue=solid('#8786b1');
-  const bolt=new THREE.Shape();
-  bolt.moveTo(.1,.96).lineTo(-.56,-.18).lineTo(-.12,-.15).lineTo(-.48,-1.2).lineTo(.59,.16).lineTo(.15,.16).lineTo(.53,.96);
-  const lightning=new THREE.ShapeGeometry(bolt);
-  const shape=new THREE.Shape();
-  shape.moveTo(0,0).quadraticCurveTo(.42,.6,1.02,.3).lineTo(.46,.19).lineTo(0,-.08);
-  const wing=new THREE.ShapeGeometry(shape),feathers=glow('#453d62');
-  const storms=g.obstacles.map(item=>{
-    const mesh=new THREE.Group(),wings=[];
-    root.add(mesh);
-    if(item.kind==='birds'){
-      for(let j=0;j<5;j++){
-        const body=new THREE.Group();mesh.add(body);
-        body.position.set((j-2)*1.1,Math.sin(j*4),Math.abs(j-2)*.73);
-        put(body,puff,purple,0,0,0,.15,.15,.41);
-        for(const s of [-1,1])wings.push(put(body,wing,feathers,.08*s,0,0,s,1,1));
-      }
-    }else{
-      for(let i=0;i<9;i++){
-        const a=i*tau/9;
-        put(mesh,puff,i%3?purple:blue,Math.sin(a)*1.6,Math.cos(a)*.82,Math.sin(a*3)*.5,1.45,1.18,1.47);
-      }
-      put(mesh,lightning,ivory,0,0,-2.02,1.46,1.46,1.46);
-    }
-    return {mesh,item,wings};
-  });
+  const updateClouds=createWeatherBanks(root,g);
+  const updateEncounters=createEncounters(root,g,heading);
   const beacon=put(root,new THREE.CylinderGeometry(.35,1,41,16),new THREE.MeshBasicMaterial({
     color:'#ffe5a2',transparent:true,opacity:.36,depthWrite:false}),g.target.x,g.target.y+20,g.target.z);
   const diamond=put(root,new THREE.OctahedronGeometry(1),ivory,g.target.x,g.target.y+14,g.target.z,1.7,2.4,1.7);
@@ -94,14 +76,10 @@ export function buildAirspace(g){
     diamond.scale.set(1.7,2.4,1.7).multiplyScalar(beaconFade);
     beacon.material.opacity=beaconFade*(.29+.09*Math.sin(g.elapsed*3));
     for(const {item,mesh} of rings){
-      mesh.visible=!item.taken;
+      mesh.visible=!item.taken&&(item.x-g.x)*Math.sin(g.yaw)+(item.z-g.z)*Math.cos(g.yaw)>-1;
       mesh.rotation.z=g.elapsed*.64;
     }
-    for(const {mesh,item,wings} of storms){
-      mesh.visible=!item.hit;
-      const p=hazardPosition(g,item);
-      mesh.position.set(p.x,p.y+1.34,p.z);mesh.rotation.y=bearing(g,p);
-      wings.forEach((w,i)=>{w.rotation.z=(i%2?1:-1)*Math.sin(g.elapsed*8+i*.44)*.52;});
-    }
+    updateClouds();
+    updateEncounters();
   },dispose(){dispose(root);}};
 }

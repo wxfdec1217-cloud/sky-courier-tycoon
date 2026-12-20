@@ -3,6 +3,7 @@ import {defaultLook,normalizeCourierName} from '../story/courierRun.mjs';
 import {localRoomIdentity,roomPlayerKey} from '../story/courierRoomSave.mjs';
 import {ROOM_WORLD_KEY,normalizeRoomWorld,createRoomWorldSession,readRoomPayload} from '../story/courierRoomState.mjs';
 import {sanitizeEmote} from './courierEmotes.js';
+import {sanitizeTeamLeg} from './courierFlightTeam.js';
 import './courierOnline.css';
 
 // The room host relays poses at 15 Hz and owns the shared clock, house and
@@ -114,10 +115,14 @@ export function sanitizeNetworkPose(raw){
   const sleeping=raw.space==='room:home'&&raw.mounted!==true&&raw.sleeping===true;
   const emote=raw.space!=='air'&&!raw.mounted&&!sleeping&&numberIn(raw.speed,0,48)<=.22?
     sanitizeEmote(raw.emote):null;
+  const leg=sanitizeTeamLeg(raw);
   return {space:raw.space,...point(raw),
     mounted:raw.mounted===true,air:quantize(numberIn(typeof raw.air==='boolean'?Number(raw.air):raw.air,0,1,raw.space==='air'?1:0)),
     pitch:quantize(numberIn(raw.pitch,-.8,.8)),lean:quantize(numberIn(raw.lean,-1,1)),
     speed:quantize(numberIn(raw.speed,0,48)),arrival,emote,sleeping,
+    ...(leg?{leg}:{}),
+    ...(raw.space==='air'?{dodgeLean:quantize(numberIn(raw.dodgeLean,-1,1)),diving:raw.diving===true,
+      boosting:raw.boosting===true,momentum:quantize(numberIn(raw.momentum,0,1))}:{}),
     pegasus:raw.pegasus===true,parcel:raw.parcel===true,look};
 }
 function readProfile(id,raw){

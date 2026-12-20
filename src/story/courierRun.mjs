@@ -35,12 +35,12 @@ export function endDay(state){return finishDeliveryDay(state.delivery);}
 export const START_Z=5.9;
 export {advanceRide} from './skyRoutes.mjs';
 
-export function startRide(state,orderId,from='home'){
+export function startRide(state,orderId,from='home',forecast='cloud'){
   const order=state.delivery.orders.find(o=>o.id===orderId);
   if(!order||!openIsland(state,from)||!openIsland(state,order.destination)||from===order.destination)return null;
   const dispatch=beginDelivery(state.delivery,orderId);
   if(!dispatch)return null;
-  return takeOff(state,from,order.destination,dispatch);
+  return takeOff(state,from,order.destination,dispatch,forecast);
 }
 export function upgradeGarden(state){
   if(state.landscape>=2||state.delivery.delivered<[1,3][state.landscape])return false;
@@ -63,5 +63,11 @@ export function payCourier(state,ride){
   if(!ride?.order)return null;
   const active=state.delivery.orders.find(o=>o.id===state.delivery.activeOrderId);
   if(!ride.finished||!active||active.id!==ride.order.id||active.attempts!==ride.order.attempts)return null;
-  return settleDelivery(state.delivery,state,{success:ride.finished==='delivered',stamps:ride.stamps});
+  const receipt=settleDelivery(state.delivery,state,{success:ride.finished==='delivered',stamps:ride.stamps});
+  if(receipt?.success&&ride.bonus){
+    receipt.bonus=ride.bonus;
+    receipt.reward+=ride.bonus;
+    state.coins+=ride.bonus;
+  }
+  return receipt;
 }
