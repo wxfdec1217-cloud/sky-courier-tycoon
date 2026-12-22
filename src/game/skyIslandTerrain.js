@@ -18,7 +18,7 @@ export const soilCells = Array.from({length: 9}, (_, index) => ({
   stage: 0,
 }));
 export const farmBounds = {left: -5.58, right: -3, back: -.17, front: 2.41};
-const middleZ = 1.2, radiusX = 9.5, radiusZ = 7;
+const middleZ = -.52, radiusX = 9.5, radiusZ = 8.72;
 const grassColors = ['#718e51', '#a4b567', '#c3ca7b'].map(hex => new THREE.Color(hex));
 const pathColor = new THREE.Color('#d6b18a');
 const dirtColor = new THREE.Color('#785035');
@@ -110,8 +110,8 @@ function terrainMesh(parent){
 
 // Rock & Cliff Lab (MIT, Max Liebscher) extracts our custom island field.
 export function makeIslandRockGeometry(){
-  const cell=.18,originX=-10.6,originY=-7.5,originZ=-7;
-  const nx=120,ny=47,nz=93,values=new Float32Array(nx*ny*nz);
+  const cell=.18,originX=-10.6,originY=-7.5,originZ=-10.6;
+  const nx=120,ny=47,nz=113,values=new Float32Array(nx*ny*nz);
   const noise=createNoise(6308);
   const column=new Float32Array(nx*nz*3);
   for(let k=0;k<nz;k++)for(let i=0;i<nx;i++){
@@ -208,7 +208,7 @@ export function makeIslandTerrain(parent){
   rockFace(parent);
   pavePaths(parent);
   const plants=makeSkyIslandMeadow(parent,{
-    height:baseHeight,
+    height:baseHeight,bounds:[-10,10,-9.95,8.6],
     coverage(x,z){
       if(islandRadius(x,z)>.992)return 0;
       const wallClearance=Math.min(...cottageWalls.map(wall=>

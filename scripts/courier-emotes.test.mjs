@@ -72,6 +72,19 @@ test('Emote payload is bounded and never applies a standing emote to an air or m
   }
 });
 
+test('Room poses retain the selected pet and ignore the retired passenger flag',()=>{
+  const roomPose={space:'room:home',x:0,y:0,z:0,yaw:0,mounted:false,pet:'pet_cat'};
+  for(const sanitize of [sanitizeNetworkPose,sanitizeCourierPose]){
+    const idle=sanitize(roomPose);
+    assert.equal(idle.pet,'pet_cat');
+    assert.equal(Object.hasOwn(idle,'petAboard'),false);
+    const riding=sanitize({...roomPose,space:'air',mounted:true,parcel:true,petAboard:true});
+    assert.equal(riding.pet,'pet_cat');
+    assert.equal(Object.hasOwn(riding,'petAboard'),false);
+    assert.equal(sanitize({...roomPose,pet:'unknown'}).pet,'');
+  }
+});
+
 test('Remote action clock moves forward between updates and resets for a repeated new action',()=>{
   const pose={id:'wave',time:1};
   let clock=advancePeerEmote(null,pose,.016);

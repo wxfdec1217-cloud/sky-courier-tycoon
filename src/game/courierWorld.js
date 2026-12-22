@@ -1,3 +1,5 @@
+import {makeCompanion} from './courierCompanion.js';
+import {buildEstate,plots} from './courierEstate.js';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {traveller} from './bellTravellers.js';
@@ -13,6 +15,7 @@ import {createCourierRide} from './courierRide.js';
 import {makeSlipstream} from './courierSlipstream.js';
 import {createCourierPlace} from './courierPlaces.js';
 import {atlas} from '../story/skyRoutes.mjs';
+import {fairOn} from '../story/courierFestival.mjs';
 import {seasons} from './courierSeasons.js';
 import {buildAirspace,makeArchipelago} from './courierTrail.js';
 import {flightSpace,landingPad,descend} from './courierApproach.mjs';
@@ -20,6 +23,7 @@ import {makeSpringArm} from './springArm.js';
 import {faceActor} from './actorFacing.js';
 import {hitsObstacle} from './collision.js';
 import {outfitFor,START_Z} from '../story/courierRun.mjs';
+import {validPet} from '../story/delivery.mjs';
 import {EMOTES,playCourierEmote,resetCourierEmote} from './courierEmotes.js';
 import {setFurnitureOption} from '../story/courierDecor.mjs';
 import {createCourierPeers,createCourierChatBubble,COURIER_SLEEP_PITCH,poseSleepingCourier,wakeSleepingCourier} from './courierPeers.js';
@@ -42,7 +46,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   const scene=new THREE.Scene(),home=new THREE.Group(),sky=new THREE.Group(),cloudLayer=new THREE.Group();
   scene.add(home,sky,cloudLayer);
   const camera=new THREE.PerspectiveCamera(45,1,.07,530);
-  const view=camera.clone(),portrait=camera.clone(),openingCamera=camera.clone(),decorCamera=camera.clone(),sleepCamera=camera.clone();
+  const view=camera.clone(),yardCamera=camera.clone(),portrait=camera.clone(),openingCamera=camera.clone(),decorCamera=camera.clone(),sleepCamera=camera.clone();
   const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   const canvas=renderer.domElement;
   document.getElementById('island').append(canvas);
@@ -70,6 +74,8 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   yard.leaves.forEach(({hinge,sign})=>hinge.rotation.y=sign*1.49);
   blockers.push({x:0,z:START_Z,radius:.64});
   const archipelago=makeArchipelago(cloudLayer),weather=seasons(scene);
+  const estate=buildEstate(home,yard,blockers,weather);
+  estate.apply(state.delivery.yard.equipped);
   archipelago.root.visible=false;
   terrainReady.then(()=>weather.prepare(home)).catch(console.error);
   weather.prepare(archipelago.root);
@@ -78,8 +84,9 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   const sleepRoomBackground=new THREE.Color('#d8d0c5');
   const player=traveller(false,outfitFor(state)),saddle=createCourierRide(player),horse=saddle.root;
   scene.add(horse,player);
+  const companion=makeCompanion(room);
   const slipstream=makeSlipstream(scene,saddle.wingTips);
-  let lensRoll=0,lensRush=0;
+  let lensRush=0;
   let lookKey=JSON.stringify(outfitFor(state));
   function dress(profile){
     const style=outfitFor(profile),id=JSON.stringify(style);
@@ -106,7 +113,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   let localBubble=null,localBubbleUntil=0;
   let roomSpawnIndex;
   const roommateSpawns=[[-.68,1.75],[.68,1.75],[-.12,.9],[.92,.9]];
-  const peers=createCourierPeers(scene,projectNetworkPose,walk);
+  const peers=createCourierPeers(scene,projectNetworkPose,walk,room);
   function showNetworkChat(message){
     if(!message?.id)return;
     if(message.mine){
@@ -144,7 +151,9 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     return {
       space:flying?'air':(inside?'room:':'ground:')+location,x:point.x,y:point.y,z:point.z,yaw,
       air,mounted,speed:networkSpeed,pitch:actor.rotation.x,lean:flying?ride.lean:0,
-      pegasus:state.delivery.pegasus,parcel:!!ride?.order&&!ride.finished,look:outfitFor(state),arrival,
+      pegasus:state.delivery.pegasus,parcel:!!ride?.order&&!ride.finished,
+      pet:state.delivery.pets.includes(state.delivery.pet)?validPet(state.delivery.pet):'',
+      look:outfitFor(state),arrival,
       sleeping:!!sleeping,
       emote:!mounted&&!sleeping&&currentEmote?{...currentEmote}:null,
     };
@@ -197,7 +206,9 @@ export function createWorld(state,notify,reportLoad=()=>{}){
       weather.prepare(area.root);
       area.ready?.then(()=>weather.prepare(area.root)).catch(console.error);
     }
-    return islands.get(id);
+    const site=islands.get(id);
+    site.calendar?.prepare(state);
+    return site;
   }
   function clearFlight(){
     road?.dispose();road=null;ride=null;archipelago.root.visible=false;
@@ -234,15 +245,18 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     decorCamera.setViewOffset(w,h,w<=760?0:-Math.min(w*.16,225),w<=760?-h*.14:0,w,h);
   }
   resize();window.addEventListener('resize',resize);
+  function focusHeight(next){
+    return next==='landing'?1.9:next==='explore'?1.65:1;
+  }
   function groundView(next,position,yaw,indoors=false){
     const inside=next==='room',riding=next==='landing',outdoors=next==='town'&&!indoors;
     const reach=outdoors?9.5:6.15;
-    const fov=inside?49:riding?51:outdoors?54:next==='town'?51:44;
+    const fov=inside?49:riding?53:outdoors?54:next==='town'?51:next==='explore'?50:44;
     const target=position.clone();
-    target.y+=riding?1.66:1;
+    target.y+=focusHeight(next);
     const offset=inside?[1.32,1.88,4.21]:next==='home'?[2.45,3.44,5.12]:
       next==='town'?[-Math.sin(yaw)*reach,outdoors?1.95:2.45,-Math.cos(yaw)*reach]:
-      riding?[.28,3.32,-6.38]:[-.42,2.64,-6.65];
+      riding?[.28,3.78,-8.8]:[-.42,2.42,-8.65];
     return {target,eye:target.clone().add(v(...offset)),fov};
   }
   function follow(){
@@ -267,7 +281,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
       player.position.set(spawn[0],.047,spawn[1]);
       refreshDecor();
     }else{
-      const z=wasInside?yard.doorPosition.z+.88:2.04;
+      const z=wasInside?(yard.customDoor??yard.doorPosition).z+.88:2.04;
       player.position.set(0,islandHeight(0,z),z);
     }
     player.rotation.set(0,wasInside?0:Math.PI,0);
@@ -278,6 +292,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     follow();
   }
   function refreshDecor(){
+    if(!preview?.yard)applyExterior();
     state.decor=room.refresh(state.delivery,state.decor);
     if(mode==='room'&&!sleeping&&!room.canWalk(player.position.x,player.position.z)){
       const roommates=roomSpawnIndex===undefined?[]:[...roommateSpawns.slice(roomSpawnIndex),...roommateSpawns.slice(0,roomSpawnIndex)];
@@ -464,6 +479,43 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     player.rotation.set(0,angle+.08,0);
     walk(player,clock,false);
   }
+  function applyExterior(){
+    estate.apply(state.delivery.yard.equipped);
+    if(mode==='home'&&!preview&&!canMove(player.position.x,player.position.z)){
+      player.position.set(0,islandHeight(0,1),1);
+      follow();
+    }
+  }
+  function showExterior(selection,slot,turn){
+    if(!preview)showLook(state,0);
+    Object.assign(preview,{yard:selection,slot,turn});
+    player.visible=false;
+    if(slot!=='pet')estate.apply(selection);
+  }
+  function yardView(){
+    const {slot,turn,yard:selection}=preview;
+    const height=({house_star:7.6,house_rose:5.9,house_pine:4.7})[selection.house]??4.6;
+    const bed=plots[slot],small=bed&&selection[slot]==='plant_tulip',pet=slot==='pet';
+    const [x,y,z,span,incline]=bed?[bed[0],small?.47:1.18,bed[1],small?1.92:3.53,.343]:{
+      pet:[room.nest.x,.608,room.nest.z,1.47,.252],
+      house:[0,height*.445,-2.94,height+3.48,.27],
+      mail:[1.49,.91,3.05,2.56,.16],
+      garden:[-4.34,1.17,.56,3.63,.32],
+      fence:[-.51,1.39,.24,12.7,.66],
+    }[slot];
+    const w=innerWidth,h=innerHeight,stack=w<=720;
+    const panel=Math.min(480,Math.max(400,w*.42))+Math.min(100,w*.05);
+    const free=stack?Math.min(w,h*.385):Math.min(w-panel,h);
+    const angle=(pet?0:turn)+(slot==='mail'?.45:.245),distance=pet?1.39:span*1.38;
+    yardCamera.aspect=w/h;
+    yardCamera.fov=pet?54:40;
+    yardCamera.zoom=Math.max(.19,free/h);
+    yardCamera.position.set(x+distance*Math.sin(angle)*Math.cos(incline),y+distance*Math.sin(incline),z+distance*Math.cos(angle)*Math.cos(incline));
+    if(pet&&z>1.31)yardCamera.position.set(x+1.116,y+.562,z+.42);
+    yardCamera.lookAt(x,y,z);
+    yardCamera.setViewOffset(w,h,stack?0:panel/2,stack?h*.304:0,w,h);
+    return yardCamera;
+  }
   function hideLook(){
     if(!preview)return;
     dress(state);preview.parent.add(player);
@@ -471,7 +523,9 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     home.visible=location==='home';horse.visible=!place?.indoors;
     if(place)place.root.visible=true;
     if(isle)isle.root.visible=true;
-    preview=null;
+    const yardPreview=preview.yard;
+    preview=null;player.visible=true;
+    if(yardPreview)applyExterior();
   }
   function applyProfile(){
     if(preview)hideLook();
@@ -493,7 +547,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
   }
   function navigate(g){
     ride=g;
-    lensRush=lensRoll=0;
+    lensRush=0;
     slipstream.reset();
     road?.dispose();
     road=buildAirspace(g);
@@ -515,18 +569,20 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     saddle.tick(clock,Math.min(networkSpeed/13,1),1,g.lean,g);
     const near=1-smooth(g.left,17,62);
     const glide=smooth(g.left,14,51)*(1-smooth(g.left,64,106));
-    const dodge=g.dodgeLean||0;
     const rush=Math.max(g.boosting?1:0,g.momentum||0,g.diving?.68:0);
     lensRush=THREE.MathUtils.damp(lensRush,rush,g.boosting?8:4,dt);
-    lensRoll=THREE.MathUtils.damp(lensRoll,.032*g.lean+.07*dodge,10,dt);
-    const height=3.65+near*1.4+glide*2.05+.19*lensRush;
-    const boom=7.4+glide*3.25+.52*lensRush;
-    view.position.set(p.x-x*boom,altitude+height,p.z-z*boom);
-    // Look just into a bank. Ease out the tilt ahead of the landing camera.
-    const ahead=(g.lean*.74+dodge*.47)*(1-near);
-    view.lookAt(p.x+x*7+z*ahead,altitude+.86-pitch*5.2-near*2+glide*1.76,p.z+z*7-x*ahead);
-    view.rotateZ(lensRoll*(1-near));
-    const fov=52+2*smooth(networkSpeed,2,18)+9*lensRush+2*Math.abs(dodge);
+    // The lens always looks parallel to the route. Let the rider move across
+    // the frame without rolling the horizon or turning into the dodge.
+    const narrow=1-smooth(view.aspect,.52,1.12);
+    const side=g.offset*Math.min(.40,view.aspect*.22);
+    const cx=p.x-z*side,cz=p.z+x*side;
+    const cy=altitude-.46*g.heightOffset*(1-near);
+    const grade=(g.target.y-g.origin.y)/g.distance*(1-near);
+    const boom=7.4+glide*3.25+.52*lensRush+4*narrow;
+    const height=3.65+near*1.4+glide*2.05+.19*lensRush+1.4*narrow;
+    view.position.set(cx-x*boom,cy+height-grade*boom,cz-z*boom);
+    view.lookAt(cx+x*7,cy+.86+grade*7-near*2+glide*1.76,cz+z*7);
+    const fov=52+2*smooth(networkSpeed,2,18)+8*lensRush+18*narrow;
     view.fov=THREE.MathUtils.damp(view.fov,fov,7,dt);
     view.updateProjectionMatrix();
     slipstream.update(g,dt,view);
@@ -645,11 +701,11 @@ export function createWorld(state,notify,reportLoad=()=>{}){
       }
     }
     saddle.tick(clock,riding&&walking?.63:0);
-    anchor.copy(p).y+=riding?1.66:1;
+    anchor.copy(p).y+=focusHeight(mode);
     camera.position.sub(orbit.target).add(anchor);
     orbit.target.copy(anchor);orbit.update();view.copy(camera);
-    if(mode==='home'&&!yard.houseBounds.isEmpty()){
-      view.position.copy(arm.solve(anchor,camera.position,[yard.houseBounds],islandHeight,dt));
+    if(mode==='home'&&!estate.bounds.isEmpty()){
+      view.position.copy(arm.solve(anchor,camera.position,[estate.bounds],islandHeight,dt));
       view.lookAt(anchor);
     }
   }
@@ -669,7 +725,7 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     const sharedTime=Number.isFinite(state.roomMinute);
     const dusk=sharedTime?state.roomMinute>=19*60:state.delivery.orders.every(o=>o.status==='delivered');
     const timeShade=sharedTime?smooth(state.roomMinute,18*60,21*60):dusk?.58:0;
-    let cam=preview?portrait:view;
+    let cam=preview?.yard?yardView():preview?portrait:view;
     const focus=preview?player:ride?horse:player;
     if(startMenu&&location==='home'&&mode==='home'){
       const w=innerWidth,h=innerHeight,vertical=w<=h||w<=760&&h>510;
@@ -683,12 +739,18 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     const blend=mode==='approach'?1-smooth(descent.progress??0,0,.95):air?1:0;
     const rain=air&&ride.event?.type==='shower'&&ride.event.duration>0;
     const region=preview?'meadow':(ride?.target??atlas[location]).routeId;
-    const routeShade=rain?.62:region==='moon'?.72:region==='aurora'?.49:0;
+    const siteID=ride?.to??location;
+    const lanterns=siteID==='plaza'&&fairOn(state.delivery.day)?.kind==='star';
+    const routeShade=lanterns?.87:rain?.62:siteID==='极光温室'?.76:region==='moon'?.72:region==='aurora'?.49:0;
     const shade=sharedTime?Math.max(timeShade,routeShade):routeShade||timeShade;
     canvas.style.opacity=String(1-Math.min(.95,veil*2.9));veil=Math.max(0,veil-step);
     const mounted=mode==='ride'||mode==='mount'||mode==='approach'||mode==='landing';
     const actor=mounted?horse:player;
-    const homeInterior=mode==='room'&&!preview;
+    const petView=preview?.slot==='pet';
+    const homeInterior=mode==='room'&&!preview||petView;
+    companion.update(petView?preview.yard.pet:state.delivery.pet,clock,!!sleeping);
+    companion.nest.rotation.y=petView?preview.turn:0;
+    canvas.dataset.petHome=homeInterior&&companion.nest.visible?'yes':'no';
     const inside=homeInterior||(!preview&&place?.indoors);
     const renderScene=homeInterior?room.scene:scene;
     if(homeInterior&&decorating)cam=roomPreview(dt);
@@ -703,15 +765,16 @@ export function createWorld(state,notify,reportLoad=()=>{}){
     canvas.dataset.sleeping=String(!!sleeping);
     canvas.dataset.peerSleeping=String(inside?peers.visibleSleepingCount:0);
     canvas.dataset.peerEmote=peers.visibleEmotes;
+    canvas.dataset.peerNestPetCount=String(peers.visibleNestPetCount);
     if(homeInterior){
       room.scene.background=sleeping?sleepRoomBackground:normalRoomBackground;
       room.render(renderer,cam,dusk,clock);return;
     }
-    setNight(shade);sky.position.copy(cam.position);
+    setNight(shade,siteID==='极光温室'&&!preview?clock:-1);sky.position.copy(cam.position);
     cloudLayer.position.set(focus.position.x,Math.min(0,focus.position.y-2)*blend,focus.position.z);
     const publicSite=!!place||(air&&!ride.target.residential&&ride.to!=='home');
     clouds(clock,shade>.55,publicSite||blend>.5);
-    scene.fog.density=THREE.MathUtils.lerp(publicSite?.006:.0095,.0068,blend);
+    scene.fog.density=THREE.MathUtils.lerp(publicSite?.006:siteID==='雾顶观测台'?.025:.0095,.0068,blend);
     scene.fog.color.set(shade>.55?'#696699':'#c7d9ea');
     sun.target.position.copy(focus.position);
     sun.position.set(-10,16,9).add(focus.position);
@@ -739,10 +802,9 @@ export function createWorld(state,notify,reportLoad=()=>{}){
       player.position.copy(p);horse.position.copy(q);player.rotation.y=a;horse.rotation.y=b;
     }else renderer.render(scene,cam);
   }
-  return {canvas,player,horse,yard,room,orbit,goHome,showLook,hideLook,begin,draw,explore,visit,moveTo,ready,
+  return {canvas,player,horse,yard,room,companion,orbit,goHome,showExterior,showLook,hideLook,begin,draw,explore,visit,moveTo,ready,
     getNetworkPose,setNetworkPeers:peers.setPeers,showNetworkChat,clearNetworkChat,showDecor,hideDecor,rotateDecor,playEmote,applyProfile,setSleeping,setRoomOccupancy,
     pickDecorFurniture,beginDecorDrag,previewDecorDrag,rotateDecorDrag,hideDecorGhost,clearDecorDrag,finishDecorDrag,
-    retarget:navigate,
     get location(){return location;},get place(){return place;},
     get yaw(){return Math.atan2(orbit.target.x-camera.position.x,orbit.target.z-camera.position.z);},
     get mode(){return mode;},get isle(){return isle;},get recipient(){return recipient;},

@@ -298,5 +298,5 @@ export function createCourierRide(player){
       for(const eye of eyes)eye.scale.y=time%4.36<.14?.012:.085;
     }
   }
-  return {root,setPegasus,setParcel,mount,tick,dismount,wingTips:fans.map(fan=>fan.tip)};
+  return {root,parcel,setPegasus,setParcel,mount,tick,dismount,wingTips:fans.map(fan=>fan.tip)};
 }

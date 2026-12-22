@@ -6,25 +6,21 @@ import {
 } from '../src/story/courierRun.mjs';
 import {buyDeliveryItem, selectDeliveryOutfit} from '../src/story/delivery.mjs';
 import {
-  airDistance, atlas, bearing, flightPlan, hazardPosition, mapIds, openIsland, takeOff, wrap,
+  airDistance, atlas, bearing, flightPlan, dodge as evade, mapIds, openIsland, takeOff, LANE_HALF_WIDTH, HEIGHT_LIMIT,
 } from '../src/story/skyRoutes.mjs';
 
 const reload = state => loadCourier(JSON.parse(JSON.stringify(state)));
 const confirmed = () => loadCourier({version: 1, created: true});
 const buy = (state, id) => buyDeliveryItem(state.delivery, state, id);
-const firstRide = state => startRide(state, state.delivery.orders[0].id);
+const firstRide = state => startRide(state, state.delivery.orders[0].id, 'home', {random:()=>.12});
 
 // Drive the real simulation, including acceleration, gates and the arrival timer.
 function fly(ride, {boost = false, dodge = false} = {}) {
   const dt = .05;
   const maxFrames = Math.ceil((ride.order.timeLimit + ride.rings.length * .5 + 1) / dt);
   for (let i = 0; i < maxFrames && !ride.arrived && !ride.finished; i++) {
-    // Pick up the first stamp, climb above the thunderheads and descend to the beacon.
-    const approach = ride.left <= 45;
-    const jump = dodge && ride.progress > ride.rings[0].d && !approach &&
-      ride.y < Math.max(ride.origin.y, ride.target.y) + 8;
-    const down = dodge && approach && ride.y > ride.target.y + 7;
-    advanceRide(ride, {forward: true, boost, jump, down, aim: dodge && (approach || jump)}, dt);
+    if (dodge && ride.warning?.risk && ride.dodgeCooldown === 0) evade(ride,ride.warning.side);
+    advanceRide(ride, {forward: true, boost}, dt);
   }
   assert.ok(ride.arrived, `${ride.order.id} did not land: ${ride.finished}`);
   assert.equal(ride.progress, ride.distance);
@@ -102,7 +98,7 @@ test('forward alone reaches the first island, sprint arrives sooner, and only a 
   advanceRide(ride, {}, 2);
   assert.ok(handOver(ride, 2.5));
   const receipt = payCourier(state, ride);
-  assert.equal(receipt.reward, ride.order.reward + ride.stamps);
+  assert.equal(receipt.reward, ride.order.reward + ride.stamps + ride.bonus);
   assert.equal(state.coins, before + receipt.reward);
   assert.equal(handOver(ride, 0), false);
   assert.equal(payCourier(state, ride), null);
@@ -136,7 +132,7 @@ test('timeouts before or after landing and broken parcels all allow a retry with
   const state = confirmed(), d = state.delivery, balance = state.coins;
   let previous;
   for (const outcome of ['brake', 'wait', 'crash']) {
-    const ride = startRide(state,d.orders[0].id,'home',outcome==='crash'?'tempest':'cloud');
+    const ride = startRide(state,d.orders[0].id,'home',{random:()=>.75});
     if (previous) assert.equal(payCourier(state, previous), null);
     if (outcome === 'wait') {
       fly(ride);
@@ -147,18 +143,10 @@ test('timeouts before or after landing and broken parcels all allow a retry with
       ride.paused = false;
     }
     if (outcome === 'crash') {
-      // Only the charged core of a thunderhead should hurt the parcel.
-      const hp = ride.hp;
-      const storms = ride.obstacles.filter(o=>o.kind==='storm');
-      assert.ok(storms.length>=hp);
-      for (const [i, obstacle] of storms.slice(0, hp).entries()) {
-        Object.assign(ride, hazardPosition(ride, obstacle));
-        advanceRide(ride, {}, 1/60);
-        assert.equal(obstacle.hit, true);
-        assert.equal(ride.hp, hp - i - 1);
-        advanceRide(ride, {}, 1.2);
-        assert.equal(ride.hp, hp - i - 1);
-      }
+      // A direct hit consumes the last remaining heart even at maximum height.
+      ride.hp = 1;
+      advanceRide(ride, {jump:true}, 16);
+      assert.equal(ride.hp, 0);
     } else advanceRide(ride, {brake: outcome === 'brake'}, 60);
     assert.equal(ride.finished, outcome === 'crash' ? 'damaged' : 'late');
     assert.equal(handOver(ride, 0), false);
@@ -191,7 +179,7 @@ test('equipped outfits, furniture and upgrades persist and affect the next actua
   assert.equal(ride.hp, 4);
   assert.ok(ride.elapsed < fly(firstRide(confirmed())).elapsed);
   assert.ok(handOver(ride, 1));
-  assert.equal(payCourier(saved, ride).reward, ride.order.reward + ride.stamps + 2);
+  assert.equal(payCourier(saved, ride).reward, ride.order.reward + ride.stamps + ride.bonus + 2);
 });
 
 test('ordinary delivery income unlocks the pegasus and both new routes on subsequent mornings', () => {
@@ -225,33 +213,29 @@ test('ordinary delivery income unlocks the pegasus and both new routes on subseq
   assert.equal(restored.delivery.failed, 0);
 });
 
-test('steering and altitude can leave the route; aim realigns but does not fly without throttle', () => {
+test('forward motion is automatic and lateral inputs never change heading or leave the corridor', () => {
   const ride = firstRide(confirmed());
-  const {x, y, z, yaw} = ride;
+  const {yaw} = ride;
   assert.equal(ride.pegasus, false);
-  assert.equal(ride.yaw, bearing(ride.origin, ride.target));
-  advanceRide(ride, {left: true, jump: true}, .9);
-  assert.ok(wrap(ride.yaw - yaw) > 1);
-  assert.ok(ride.y > y + 6);
-  advanceRide(ride, {right: true, down: true}, .35);
-  assert.ok(wrap(ride.yaw - yaw) < 1);
-  assert.ok(ride.vertical < 0);
-  advanceRide(ride, {aim: true}, 2.7);
-  assert.ok(Math.abs(wrap(ride.yaw - yaw)) < .001);
-  assert.ok(Math.abs(ride.y - ride.target.y - 3) < .15);
-  assert.equal(ride.x, x);
-  assert.equal(ride.z, z);
-  advanceRide(ride, {left: true, forward: true}, .88);
-  assert.ok(Math.abs(wrap(ride.yaw - bearing(ride, ride.target))) > 1);
-  advanceRide(ride, {aim: true, forward: true}, 1.8);
-  assert.ok(Math.abs(wrap(ride.yaw - bearing(ride, ride.target))) < .01);
-  assert.ok(ride.left < ride.distance);
+  assert.equal(yaw, bearing(ride.origin, ride.target));
+  advanceRide(ride, {}, .65);
+  assert.ok(ride.progress>0);
+  const first=ride.progress;
+  advanceRide(ride, {left:true,jump:true}, 1.2);
+  assert.equal(ride.offset,LANE_HALF_WIDTH);
+  assert.equal(ride.heightOffset,HEIGHT_LIMIT);
+  assert.equal(ride.yaw,yaw);
+  advanceRide(ride, {right:true,down:true,brake:true}, 1.65);
+  assert.equal(ride.offset,-LANE_HALF_WIDTH);
+  assert.equal(ride.heightOffset,-HEIGHT_LIMIT);
+  assert.equal(ride.yaw,yaw);
+  assert.ok(ride.progress>first);
 });
 
 test('wind, updrafts and showers affect physical motion once; the final approach is clear', () => {
   const ride = firstRide(confirmed());
   assert.ok(ride.obstacles.every(o=>o.kind==='cloud'));
-  const storm=takeOff(confirmed(),'home','风车小屋',null,'tempest');
+  const storm=takeOff(confirmed(),'home','风车小屋',null,{random:()=>.75});
   assert.ok(storm.obstacles.some(o=>o.kind==='storm'));
   assert.ok(storm.obstacles.every(o=>o.d+o.radius<=storm.distance-23));
   const clear = structuredClone(ride);
@@ -267,11 +251,11 @@ test('wind, updrafts and showers affect physical motion once; the final approach
     advanceRide(eventFlight, {}, 3);
     assert.ok(eventFlight.event.duration <= 0);
   }
-  // Flying above the island does not deliver the cargo or bypass the descent.
+  // Only progress, not arbitrary world coordinates, triggers landing.
   Object.assign(ride, {x: ride.target.x, y: ride.target.y + 25, z: ride.target.z});
   advanceRide(ride, {}, .1);
   assert.equal(ride.arrived, false);
-  advanceRide(ride, {down: true}, 1.9);
+  advanceRide(ride, {jump: true, left:true,forward:true}, 14);
   assert.equal(ride.arrived, true);
   assert.equal(ride.finished, false);
 });
@@ -292,7 +276,7 @@ test('untimed trips between public islands need no purchased mount or package an
     assert.equal(trip.remaining, 0);
     advanceRide(trip, {}, 40);
     assert.equal(trip.finished, false);
-    advanceRide(trip, {forward: true, aim: true}, 35);
+    assert.ok(trip.progress>0);
     assert.equal(trip.arrived, true);
     assert.equal(handOver(trip, 1), false);
     assert.equal(payCourier(state, trip), null);
@@ -317,9 +301,9 @@ test('orders use each origin and destination; repeat visits reshuffle the route'
   assert.equal(ride.timeLimit, market.timeLimit);
   assert.equal(ride.distance, market.distance);
   assert.equal(ride.yaw, bearing(atlas.market, ride.target));
-  const oldTrip = takeOff(state, 'home', 'school');
+  const oldTrip = takeOff(state, 'home', 'school',null,{random:()=>.02});
   state.journeys++;
-  const newTrip = takeOff(state, 'home', 'school');
+  const newTrip = takeOff(state, 'home', 'school',null,{random:()=>.87});
   assert.notDeepEqual(oldTrip.rings, newTrip.rings);
   assert.notDeepEqual(oldTrip.obstacles, newTrip.obstacles);
 });

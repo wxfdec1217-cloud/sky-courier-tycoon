@@ -17,6 +17,12 @@ function primitives() {
   round.absarc(0, 0, 1, 0, Math.PI, false);
   round.closePath();
   return {
+    moon: relief(Array.from({length:66},(_,i)=>{
+      const edge=Math.acos(.235),inside=i>32;
+      const a=inside?edge-Math.PI-2*edge*(i-33)/32:edge+(tau-2*edge)*i/32;
+      return [Math.cos(a)+(inside?.47:0),Math.sin(a)];
+    })),
+    ...Object.fromEntries(Array.from({length:5},(_,i)=>['roof'+i,new THREE.CylinderGeometry((5-i)/(6-i)*.9,1,1,10)])),
     box: new THREE.BoxGeometry(),
     post: new THREE.CylinderGeometry(1, 1, 1, 10),
     disc: new THREE.CylinderGeometry(1, 1, 1, 48),
@@ -124,6 +130,7 @@ export function createMasonry() {
     function finish() {
       for (const {shape, lit, items} of batches.values()) {
         const mesh = new THREE.InstancedMesh(shapes[shape], lit ? light : stone, items.length);
+        mesh.userData.masonryShape=shape;
         mesh.receiveShadow = !lit;
         for (const [i, item] of items.entries()) {
           mesh.setMatrixAt(i, item.matrix);

@@ -1,11 +1,11 @@
-import {atlas,takeOff,bearing,wrap,openIsland,tapTurn,dock,undock,forecasts} from './story/skyRoutes.mjs';
+import {APPROACH_START,atlas,takeOff,tapTurn} from './story/skyRoutes.mjs';
 import {createFlightTeam} from './game/courierFlightTeam.js';
 import {createFlightEffects} from './game/courierFlightEffects.js';
 import {createRadar} from './game/courierAtlas.js';
 import {Vector3} from 'three';
 import {loadCourier,normalizeCourierName,startRide,advanceRide,endDay,handOver,payCourier} from './story/courierRun.mjs';
 import {readSlot,listSlots,writeSlot} from './story/courierSlots.mjs';
-import {selectDeliveryOutfit} from './story/delivery.mjs';
+import {selectDeliveryOutfit,yardItems,petName} from './story/delivery.mjs';
 import {ROOM_SLEEP_MS} from './story/courierRoomState.mjs';
 import {loadRoomPlayer,saveRoomPlayer,roomPlayerSaveRecord,replaceCourierState,getRoomHouse,diffRoomHouse,applyRoomState} from './story/courierRoomSave.mjs';
 import {createWorld} from './game/courierWorld.js';
@@ -15,11 +15,14 @@ import {createCourierOnline} from './game/courierOnline.js';
 import {createCourierChat} from './game/courierChat.js';
 import {createDecorPanel} from './game/courierDecorPanel.js';
 import {createEmotePanel} from './game/courierEmotePanel.js';
+import {addFairFlight,fairOn,pickFlower,todayRecord} from './story/courierFestival.mjs';
+import {fairNote} from './game/courierAlmanac.js';
 import './courier.css';
 
 const $=id=>document.getElementById(id);
 const state=loadCourier();
 const d=state.delivery;
+const homeName=()=>yardItems.find(item=>item.id===d.yard.equipped.house)?.name??'蘑菇屋';
 let soloSlot=null,creatingSlot=false;
 let titleLobby=null,roomSession=null,roomSnapshot=null,waitingForSleep=false;
 let sleepFilm=null;
@@ -86,8 +89,8 @@ const keys=new Set();
 let ride,changing=false,previous=performance.now();
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const panels=makePanels({state,
-  onStart(id,forecast){
-    const trip=startRide(state,id,state.place,forecast);
+  onStart(id){
+    const trip=startRide(state,id,state.place,{roomCode:roomSession?.code});
     if(!trip)return;
     if(ride?.finished)world.visit(state.place);
     launch(trip);
@@ -96,12 +99,10 @@ const panels=makePanels({state,
   nearShop(){notify('从街市入口出发，左手第一间红白棚就是恬恬商店。');},
   onSave(){world.refresh();save();},
   onLook:(profile,angle)=>world.showLook(profile,angle),
-  onClose(page,confirm){
-    if(page==='closet')world.hideLook();
-    if(page==='air-stop'&&ride?.stop){
-      const trade=ride.stop.kind==='merchant'&&confirm;
-      if(undock(ride,state,confirm)&&trade)save();
-    }
+  onYard:(...args)=>world.showExterior(...args),
+  onEndPreview:()=>world.hideLook(),
+  onClose(){
+    world.hideLook();
     if(ride)ride.paused=false;
     previous=performance.now();
     keys.clear();
@@ -275,6 +276,7 @@ function receiveRoomState(snapshot){
     const session=roomSession;
     if(repair)queueMicrotask(()=>{if(roomSession===session)online.submitShared(repair);});
     if(decor.active)decor.refresh?.();
+    panels.refresh();
     persistRoomPlayer();
   }
   if(snapshot.sleepTransition){
@@ -382,7 +384,8 @@ function show(page){
     return;
   }
   if(page==='decor'){
-    if(world.mode!=='room'){notify('走到自家蘑菇屋门口按 E，进屋后按 H 装修。');return;}
+    if(world.mode==='home'){panels.show('yard');return;}
+    if(world.mode!=='room'){notify('回到自家小岛按 H 装扮庭院，进屋按 H 装修。');return;}
     houseShopping=false;
     if(world.showDecor())decor.open();
     return;
@@ -395,7 +398,7 @@ function show(page){
   if(page==='furniture')houseShopping=false;
   if(world.place?.indoors&&['map','orders'].includes(page)){notify('先从教室走回校园再起飞。');return;}
   if(ride&&!ride.finished){
-    if(page!=='pause'&&(page!=='map'||world.mode!=='ride'))return;
+    if(page!=='pause')return;
     ride.paused=true;
   }
   panels.show(page);
@@ -403,17 +406,11 @@ function show(page){
 function launch(trip){
   flightEffects.start();
   keys.clear();ride=trip;state.journeys++;save();world.begin(ride);
-  previous=performance.now();notify(forecasts[ride.forecast].name+' · 按住 W 起飞，F 辅助导航');
+  previous=performance.now();notify('自动向前飞行 · A / D 横移，双击闪避');
 }
-function depart(to,forecast){
-  if(ride){
-    if(ride.order||!openIsland(state,to)||world.mode!=='ride'||ride.to===to)return;
-    const updated=takeOff(state,ride.to,to,null,forecast,ride);
-    updated.bonus=ride.bonus;
-    updated.recovered=ride.recovered;
-    ride=updated;world.retarget(ride);notify('已改道 · 按住 F 对准新目标');return;
-  }
-  const trip=takeOff(state,state.place,to,null,forecast);
+function depart(to){
+  if(ride)return;
+  const trip=takeOff(state,state.place,to,null,{roomCode:roomSession?.code});
   if(trip)launch(trip);
 }
 function reset(){fade(()=>{ride=null;world.visit(state.place);});}
@@ -442,22 +439,18 @@ function settle(){
 function action(){
   if(controlsBlocked())return;
   const m=world.mode,p=world.player.position;
-  if(m==='ride'&&ride.nearStop&&!ride.finished){
-    return [ride.nearStop.kind==='merchant'?'停靠气球商人':'停靠隐秘宝岛',()=>{
-      if(!dock(ride))return;
-      keys.clear();ride.paused=true;panels.show('air-stop');
-    }];
-  }
   if(m==='home'){
-    const {doorPosition,doorCollider,mailbox}=world.yard;
+    const {customDoor,mailbox}=world.yard;
+    const doorPosition=customDoor??world.yard.doorPosition,doorCollider=customDoor??world.yard.doorCollider;
     if(Math.abs(p.x-doorPosition.x)<doorCollider.w+.21&&p.z>=doorPosition.z&&p.z-doorPosition.z<1.23)
-      return ['进入蘑菇屋',()=>fade(()=>world.goHome(true))];
+      return ['进入'+homeName(),()=>fade(()=>world.goHome(true))];
 
     if(distance(p,world.horse.position)<2.06)return ['骑飞马出行',()=>show('map')];
     if(distance(p,mailbox.position)<1.9)return ['查看今日订单',()=>show('orders')];
   }
   if(m==='room'){
     const {desk,bed}=world.room.points;
+    if(d.pet&&distance(p,world.companion.nest.position)<.931)return ['照看'+petName(d),()=>show('pets')];
     if(Math.abs(p.x)<.79&&p.z>1.95)return ['走出小屋',()=>fade(()=>world.goHome())];
     if(distance(p,desk)<1.16)return ['查看今日订单',()=>show('orders')];
     if(distance(p,bed)<1.26)return ['睡到明天',()=>show('next')];
@@ -467,6 +460,13 @@ function action(){
   }
   if(m==='town'){
     const pt=world.place.points.filter(x=>distance(p,x)<x.radius).sort((a,b)=>distance(p,a)-distance(p,b))[0];
+    if(pt?.type==='bouquet')return [pt.label,()=>{
+      if(!pickFlower(state,pt.index))return;
+      world.place.calendar.prepare(state);
+      save();
+      const count=todayRecord(state).progress;
+      notify(count===3?'集齐三束花，回春日花集摊位领奖':'收好花束 · '+count+' / 3');
+    }];
     if(pt)return [pt.label,()=>pt.type==='door'?fade(()=>world.moveTo(pt.enter())):show(pt.type)];
   }
   if(m==='explore'&&distance(p,world.recipient)<2.4)return ['与'+world.isle.name+'交谈',()=>notify(world.isle.greeting)];
@@ -497,7 +497,7 @@ addEventListener('keydown',e=>{
     const side=({KeyA:1,ArrowLeft:1,KeyD:-1,ArrowRight:-1})[e.code];
     if(side)tapTurn(ride,side,performance.now());
   }
-  if((!ride||e.code==='KeyM')&&pages[e.code]){show(pages[e.code]);return;}
+  if(!ride&&pages[e.code]){show(pages[e.code]);return;}
   keys.add(e.code);
 });
 addEventListener('keyup',e=>keys.delete(e.code));
@@ -516,16 +516,28 @@ function updateHUD(){
   chat.update(!!roomSession&&(!hidden||waitingForSleep&&!changing),online.status.count,waitingForSleep);
   const trip=!!flying&&!hidden;
   flightEffects.update(trip&&m==='ride'?ride:null);
-  $('compass').hidden=hidden;
+  const compass=$('compass');
+  compass.hidden=hidden;
+  const label=flying?(m==='landing'?'收件人位置':'航道雷达'):'航图 M';
+  const caption=compass.querySelector('span');
+  if(caption.textContent!==label){
+    caption.textContent=label;
+    compass.setAttribute('aria-label',flying?label:'群岛航图');
+    compass.setAttribute('aria-disabled',String(!!flying));
+    compass.style.pointerEvents=flying?'none':'';
+  }
   if(!hidden)radar(world,ride,performance.now());
   $('toolbar').hidden=hidden||!!ride;
   $('save-menu').hidden=!!roomSession;
-  document.querySelector('[data-page="decor"]').hidden=!['home','room'].includes(m);
+  const decorButton=document.querySelector('[data-page="decor"]');
+  decorButton.hidden=!['home','room'].includes(m);
+  const decorLabel=m==='home'?'住宅与庭院 ':'装修小屋 ';
+  if(decorButton.firstChild.nodeValue!==decorLabel)decorButton.firstChild.nodeValue=decorLabel;
   $('course').hidden=!trip||m==='landing'||m==='approach';
   $('trail').hidden=!trip;
   $('target').hidden=true;
   $('hints').hidden=hidden;
-  $('prompt').hidden=hidden||!!flying;
+  $('prompt').hidden=hidden||!!flying||m==='explore';
   const minute=Math.floor(state.roomMinute??420);
   const roomTime=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
   $('flight-room-clock').hidden=!roomSession||!flying;
@@ -539,21 +551,20 @@ function updateHUD(){
     $('destination').textContent=ride.target.name+(m==='landing'?' · '+world.isle.name:'');
     $('distance').textContent=m==='approach'?'缓降中':m==='landing'?'距收件人 '+distance(world.horse.position,world.recipient).toFixed(1)+' m':Math.ceil(ride.left)+' m';
     $('progress').style.width=100*ride.progress/ride.distance+'%';
-    $('health').textContent=duty?'邮包 '+ '♥'.repeat(ride.hp)+'♡'.repeat(3+ride.level-ride.hp):'自由旅行';
+    $('health').textContent=duty?'邮包 '+ '♥'.repeat(ride.hp)+'♡'.repeat(3+ride.level-ride.hp):'岛间旅行';
     $('stamps').textContent=duty?'邮戳 × '+ride.stamps:m==='approach'?'自动着陆':'海拔 '+Math.round(ride.y)+' m';
     $('power').value=ride.energy;
     $('timer').hidden=!duty;
     $('timer').textContent=m==='mount'?'准备':ride.remaining.toFixed(1)+' s';
     $('timer').classList.toggle('urgent',duty&&ride.remaining<7);
-    const delta=wrap(bearing(ride,ride.target)-ride.yaw),dy=ride.target.y+3-ride.y;
-    const guidance=Math.abs(delta)>.16?(delta>0?'↶ 左转':'右转 ↷'):dy>5?'↑ 空格升高':dy< -5?'↓ Q 降低':'◆ 航向正确';
-    $('course').textContent=ride.warning?.risk?'⚡ 避开雷暴核心':ride.warning?'保持航向 · 沿外围穿过':guidance;
-    $('hints').textContent=m==='approach'?(duty?'正在降落，计时暂停　·　落地后骑向收件人':'正在降落　·　落地后自动下马'):m==='landing'?'WASD 骑向收件人　·　靠近后按 E 交货':'W 前进　S 悬停　A/D 转向 · 双击闪避　空格上升　Q 俯冲　Shift 冲刺　F 导航';
+    $('course').textContent=m==='landing'?'地面骑行':m==='approach'||ride.left<=APPROACH_START?'准备着陆':
+      ride.warning?.risk?'⚡ 横移避开雷暴':ride.warning?'已在安全侧':'自动前进 · 穿过风环';
+    $('hints').textContent=m==='approach'?(duty?'正在降落，计时暂停　·　落地后骑向收件人':'正在降落　·　落地后自动下马'):m==='landing'?'WASD 骑向收件人　·　靠近后按 E 交货':'A / D 横移 · 双击闪避　W 加速　S 减速　Shift 冲刺　空格 / Q 微调高度';
     if(m==='landing')target(world.recipient,world.isle.name+' · 收件人',2.24);
     return;
   }
   const all=d.orders.every(o=>o.status==='delivered');
-  $('location').textContent=(m==='room'?'蘑菇屋':atlas[state.place].name)+'　·　第 '+d.day+' 天';
+  $('location').textContent=(m==='room'?homeName():atlas[state.place].name)+'　·　第 '+d.day+' 天';
   const clock=$('room-clock');
   clock.hidden=!roomSession;
   if(roomSession){
@@ -563,13 +574,27 @@ function updateHUD(){
   if($('courier-name'))$('courier-name').textContent=state.name;
   $('wealth').textContent='◈ '+state.coins+' 金币　　已送 '+d.orders.filter(o=>o.status==='delivered').length+' / 3';
   $('wealth-badge').hidden=d.wealthDay==null;
+  const fairGuide=$('fair-guide'),note=fairNote(state);
+  if(fairGuide.textContent!==note)fairGuide.textContent=note;
   let guide;
-  if(m==='explore')guide=[world.isle.name+'的家','按 M 选择下一座岛屿。'];
-  else if(m==='town'){
-    const pts=world.place.points,near=pts.reduce((a,b)=>distance(world.player.position,a)<distance(world.player.position,b)?a:b);
+  if(m==='explore'){
+    $('hints').textContent=world.isle.name+'的家　·　WASD 移动　·　拖动视角　·　M 选择下一站';
+    return;
+  }
+  if(m==='town'){
+    const pts=world.place.points;
+    let near=pts.reduce((a,b)=>distance(world.player.position,a)<distance(world.player.position,b)?a:b);
     guide=state.place==='market'?(houseShopping?['橡木家具店','沿主街直走，深处左边的家具店可以购买家居和扩建。']:['风铃街市','入口左侧进货，右侧换装。深处是家具店和飞马店。']):
       state.place==='school'?['星风飞行学校',world.place.indoors?'走近森森，按 E 学习骑术。':'走到教学楼正门，按 E 进入教室。']:
       ['中心广场','走上台阶，在喷泉前按 E 解锁景观。'];
+    const festival=state.place==='plaza'&&fairOn(d.day);
+    if(festival&&!state.festival.claimed){
+      const complete=state.festival.progress>=festival.goal;
+      guide=[festival.name,complete?'回到落地平台的活动摊位，按 E 领奖。':festival.kind==='flower'?'走近发光的花篮，按 E 拾取花束。':'靠近活动摊位按 E，查看今日挑战。'];
+      if(distance(world.player.position,near)>near.radius){
+        near=pts.find(p=>p.type==='bouquet')||pts.find(p=>p.type==='fair')||near;
+      }
+    }
     if(state.place!=='market')target({...near,y:world.place.height(near.x,near.z)},near.label,2.4);
     else if(houseShopping){
       const shop=pts.find(p=>p.type==='furniture');
@@ -590,7 +615,7 @@ function updateHUD(){
 function frame(now){
   const dt=Math.max(0,(now-previous)/1000);previous=now;
   const down=(...codes)=>codes.some(code=>keys.has(code));
-  const c={left:down('KeyA','ArrowLeft'),right:down('KeyD','ArrowRight'),forward:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),boost:down('ShiftLeft','ShiftRight'),jump:down('Space'),down:down('KeyQ','ControlLeft'),aim:down('KeyF')};
+  const c={left:down('KeyA','ArrowLeft'),right:down('KeyD','ArrowRight'),forward:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),boost:down('ShiftLeft','ShiftRight'),jump:down('Space'),down:down('KeyQ','ControlLeft')};
   const blocked=controlsBlocked();
   if(ride&&!ride.finished&&!blocked&&world.mode!=='mount'&&world.mode!=='approach'){
     advanceRide(ride,c,dt);
@@ -601,6 +626,7 @@ function frame(now){
   flightTeam.update(roomSession?ride:null,world.mode,controlsBlocked(),now);
   online.update(now);
   if(ride?.arrived&&!ride.order&&world.mode!=='approach'){
+    addFairFlight(state,ride);
     const extra=ride.bonus;
     state.coins+=extra;
     state.place=world.location;ride=null;keys.clear();save();notify('抵达'+atlas[state.place].name+(extra?' · 飞行奖金 +'+extra+' 金币':''));

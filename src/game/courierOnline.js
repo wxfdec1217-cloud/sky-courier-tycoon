@@ -1,3 +1,4 @@
+import {OUTFIT_IDS,validPet} from '../story/delivery.mjs';
 import {atlas} from '../story/skyRoutes.mjs';
 import {defaultLook,normalizeCourierName} from '../story/courierRun.mjs';
 import {localRoomIdentity,roomPlayerKey} from '../story/courierRoomSave.mjs';
@@ -105,7 +106,7 @@ export function sanitizeNetworkPose(raw){
         if(typeof value==='string'&&/^#[a-f\d]{6}$/i.test(value))look[key]=value;
       }else if(Number.isInteger(value)&&value>=0&&value<=(key==='hat'?6:2))look[key]=value;
     }
-    if(['outfit_sky','outfit_red'].includes(raw.look.costume))look.costume=raw.look.costume;
+    if(OUTFIT_IDS.includes(raw.look.costume))look.costume=raw.look.costume;
   }
   const quantize=v=>Math.round(v*100)/100;
   const point=v=>({x:quantize(v.x),y:quantize(v.y),z:quantize(v.z),
@@ -123,7 +124,7 @@ export function sanitizeNetworkPose(raw){
     ...(leg?{leg}:{}),
     ...(raw.space==='air'?{dodgeLean:quantize(numberIn(raw.dodgeLean,-1,1)),diving:raw.diving===true,
       boosting:raw.boosting===true,momentum:quantize(numberIn(raw.momentum,0,1))}:{}),
-    pegasus:raw.pegasus===true,parcel:raw.parcel===true,look};
+    pegasus:raw.pegasus===true,parcel:raw.parcel===true,pet:validPet(raw.pet),look};
 }
 function readProfile(id,raw){
   if(!validId(id)||!object(raw)||typeof raw.name!=='string'||raw.name.length>64)return null;

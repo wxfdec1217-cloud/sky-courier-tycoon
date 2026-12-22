@@ -8,6 +8,10 @@ const berry='#c62f4a',wine='#76213c',scarlet='#ee4961',pine='#26725b',leaf='#83b
 
 // Each pattern is cut directly on the existing rider's joints before mesh batching.
 export const courierCostumes=Object.freeze({
+  outfit_bloom:{coat:'#bc576c',fit:florist},
+  outfit_sail:{coat:'#236698',fit:sailor},
+  outfit_bunny:{coat:'#859fce',fit:bunny},
+  outfit_moon:{coat:'#554285',fit:moonMage},
   outfit_sky:{coat:azure,fit:aviator},
   outfit_red:{coat:berry,fit:berryMantle,hooded:true},
 });
@@ -197,4 +201,145 @@ function berryMantle({body,headwear:hood,arms,legs},{add,oval,turned,cord}){
   oval(hood,pine,.013,1.838,-.031,.034,.079,.036,-.27);
   berries(hood,.379,1.514,.428,1.1);
   berries(hood,0,1.36,-.672,1.34,-1);
+}
+
+function trimSleeves({arms,legs},{oval},cloth,trim,boots){
+  for(const [i,arm] of arms.entries()){
+    const s=i?1:-1;
+    oval(arm,cloth,s*.083,-.038,.004,.157,.139,.172,s*.4);
+    oval(arm,trim,s*.15,-.216,.019,.131,.051,.141,s*.26);
+  }
+  for(const {shin} of legs){
+    boot(shin,boots);
+    oval(shin,trim,0,-.071,.007,.094,.035,.091);
+  }
+}
+function knot(oval,root,x,y,z,color,scale=1){
+  for(const s of [-1,1]){
+    oval(root,color,x+s*.078*scale,y+.016*scale,z,.092*scale,.064*scale,.037*scale,s*.3);
+    oval(root,color,x+s*.052*scale,y-.054*scale,z,.033*scale,.079*scale,.022*scale,s*.52);
+  }
+  oval(root,gold,x,y,z+.03*scale,.038*scale,.04*scale,.038*scale);
+}
+function florist(rig,tools){
+  const {body,headwear:hat}=rig,{oval,turned,cord}=tools;
+  const blush='#ef8a85',straw='#e9b255';
+  trimSleeves(rig,tools,blush,cream,strap);
+  turned(body,wine,[[.01,.23],[.354,.231],[.362,.26],[.24,.55],[.233,.76],[.125,.83]],.9,.035);
+  turned(body,cream,[[.364,.254],[.372,.29],[.358,.32]],.9,.035);
+  turned(body,blush,[[.383,.306],[.341,.393],[.252,.509],[.245,.72],[.153,.839]],.9,.035);
+  turned(body,berry,[[.364,.374],[.301,.464],[.263,.515],[.255,.716],[.202,.817]],.9,.027);
+  oval(body,cream,0,.473,.214,.209,.184,.09);
+  oval(body,white,0,.672,.204,.132,.145,.039);
+  turned(body,pine,[[.282,.507],[.267,.568]],.955);
+  for(const s of [-1,1])cord(body,cream,[[.192*s,.793,.147],[.129*s,.655,.208],[.104*s,.568,.224]],.025);
+  knot(oval,body,0,.559,-.245,cream);
+  const bloom=(root,x,y,z,r,color)=>{
+    for(let i=0;i<5;i++){
+      const a=i*PI*.4;
+      oval(root,color,x+r*.62*cos(a),y+r*.62*sin(a),z,r*.58,r*.6,r*.5);
+    }
+    oval(root,gold,x,y,z+.36*r,.42*r,.42*r,.42*r);
+  };
+  bloom(body,0,.442,.305,.055,berry);
+  turned(hat,straw,[[.01,1.473],[.652,1.464],[.681,1.501],[.622,1.531],[.469,1.552],[.425,1.681],[.322,1.745],[.01,1.759]],.95,.012).position.z=-.034;
+  turned(hat,cream,[[.672,1.49],[.688,1.502],[.657,1.52]],.95,.012).position.z=-.034;
+  turned(hat,berry,[[.486,1.541],[.475,1.59],[.455,1.641]],.97).position.z=-.034;
+  for(let i=-4;i<=4;i++){
+    const a=i*.251;
+    oval(hat,leaf,.468*sin(a+.12),1.614,.454*cos(a+.12)-.036,.049,.091,.033,-.52+i*.11);
+    bloom(hat,.485*sin(a),1.616,.469*cos(a)-.035,.069+.012*cos(i*PI),i%3===0?scarlet:i%2?white:blush);
+  }
+  knot(oval,hat,0,1.607,-.517,berry,1.23);
+}
+
+function sailor(rig,tools){
+  const {body,headwear:hat}=rig,{oval,turned,block,add,cord}=tools;
+  const navy='#236698';
+  trimSleeves(rig,tools,white,navy,ink);
+  for(const {thigh} of rig.legs){
+    oval(thigh,ink,0,-.04,0,.139,.141,.139);
+    for(const y of [-.079,-.107])oval(thigh,white,0,y,0,.138,.013,.136);
+  }
+  turned(body,ink,[[.004,.304],[.258,.309],[.27,.39],[.226,.521],[.193,.66]],.87);
+  turned(body,white,[[.276,.409],[.284,.451],[.222,.555],[.265,.716],[.211,.803],[.043,.838]],.89);
+  for(const y of [.418,.449])turned(body,navy,[[.284,y],[.289,y+.014]],.905);
+  block(body,navy,0,.674,-.176,.443,.262,.103);
+  for(const y of [.575,.608])block(body,cream,0,y,-.232,.404,.018,.01);
+  for(const s of [-1,1]){
+    oval(body,navy,s*.123,.754,.17,.18,.064,.075,s*.512);
+    cord(body,cream,[[.225*s,.777,.224],[.118*s,.706,.243],[0,.653,.243]],.011);
+    oval(body,berry,s*.039,.585,.237,.034,.104,.036,s*.36);
+  }
+  oval(body,scarlet,0,.665,.248,.056,.045,.045);
+  turned(hat,white,[[.45,1.482],[.508,1.504],[.563,1.675],[.517,1.743],[.292,1.777],[.004,1.794]],.943).position.z=-.043;
+  turned(hat,navy,[[.509,1.485],[.527,1.58]],.946).position.z=-.043;
+  turned(hat,gold,[[.527,1.576],[.536,1.593]],.961).position.z=-.043;
+  oval(hat,ink,0,1.51,.354,.346,.038,.195);
+  oval(hat,scarlet,0,1.814,-.039,.093,.054,.089);
+  oval(hat,ink,0,1.656,.472,.117,.117,.039);
+  add(hat,new THREE.TorusGeometry(.019,.007,6,14),gold,0,1.718,.51);
+  block(hat,gold,0,1.65,.518,.016,.112,.019);
+  block(hat,gold,0,1.677,.518,.091,.015,.019);
+  cord(hat,gold,[[-.069,1.642,.509],[0,1.59,.518],[.069,1.642,.509]],.011);
+  for(const s of [-1,1])block(hat,navy,.073*s,1.386,-.488,.078,.34,.041,s*.35);
+}
+
+function bunny(rig,tools){
+  const {body,headwear:hat,arms}=rig,{oval,turned,cord}=tools;
+  const ice='#859fce',pink='#ffb4bf',scarf='#d14e66';
+  trimSleeves(rig,tools,ice,white,ice);
+  turned(body,ice,[[.004,.245],[.321,.246],[.333,.332],[.248,.596],[.267,.752],[.054,.851]],.89);
+  for(let i=0;i<24;i++){
+    const a=i*PI/12;
+    oval(body,white,.318*sin(a),.291,.284*cos(a),.065,.054,.061);
+    oval(hat,white,.485*sin(a),1.512,.462*cos(a)-.039,.099,.075,.078);
+  }
+  for(const [i,arm] of arms.entries())oval(arm,white,(i?1:-1)*.171,-.298,.046,.099,.106,.11);
+  for(let i=0;i<3;i++)oval(body,white,0,.373+i*.105,.281-i*.027,.038,.038,.034);
+  oval(body,white,0,.416,-.285,.107,.102,.101);
+  oval(body,scarf,0,.751,0,.336,.111,.291);
+  oval(body,pink,0,.795,.018,.319,.082,.301);
+  for(const s of [-1,1]){
+    const y=s<0?.443:.528;
+    cord(body,scarf,[[0,.756,.258],[s*.085,.651,.264],[s*.143,y,.267]],.048);
+    oval(body,white,s*.143,y,.267,.066,.064,.068);
+    oval(hat,white,s*.237,1.891,-.074,.113,.325,.095,-s*.261);
+    oval(hat,pink,s*.237,1.903,.004,.068,.223,.027,-s*.261);
+    oval(hat,white,s*.478,1.329,-.013,.104,.158,.159);
+  }
+  oval(hat,ice,0,1.523,-.054,.512,.245,.477);
+  knot(oval,hat,.334,1.637,.315,scarf,.76);
+}
+
+function moonMage(rig,tools){
+  const {body,headwear:hat}=rig,{oval,turned,block,add,cord}=tools;
+  const night='#312853',violet='#554285',mist='#a798ee';
+  trimSleeves(rig,tools,night,gold,night);
+  turned(body,night,[[.002,.212],[.369,.212],[.378,.25],[.213,.545],[.21,.74],[.125,.84]],.91,.033);
+  turned(body,gold,[[.387,.24],[.387,.264]],.91,.033);
+  turned(body,violet,[[.39,.266],[.357,.355],[.261,.507],[.256,.681],[.249,.751],[.02,.849]],.846,.035);
+  for(const s of [-1,1])cord(body,gold,[[s*.052,.552,.235],[s*.122,.395,.29],[s*.235,.269,.295]],.011);
+  turned(body,gold,[[.272,.51],[.264,.556]],.946);
+  turned(body,night,[[.409,.615],[.371,.694],[.281,.81],[.042,.851]],.811,.023);
+  turned(body,gold,[[.413,.614],[.412,.634]],.824,.025);
+  oval(body,mist,0,.692,.336,.062,.072,.034);
+  const star=(root,x,y,z,r)=>{
+    for(const s of [-1,1])block(root,gold,x,y,z,.022,.141*r,.013,s*.79);
+    oval(root,cream,x,y,z,.024,.024,.024);
+  };
+  for(let i=0;i<10;i++)star(body,.346*sin(i*.628),.326,.317*cos(i*.628),.51);
+  turned(hat,night,[[.265,1.445],[.681,1.456],[.702,1.505],[.439,1.567]],.957).position.z=-.034;
+  turned(hat,gold,[[.701,1.488],[.706,1.505]],.963).position.z=-.034;
+  const cone=turned(hat,violet,[[.518,1.532],[.434,1.668],[.295,1.841],[.184,1.982],[.122,2.032],[.052,2.019],[.002,1.951]],.959,.016);
+  const pos=cone.geometry.attributes.position;
+  for(let i=0;i<pos.count;i++)pos.setX(i,pos.getX(i)+[0,0,.04,.108,.231,.355,.431][i%7]);
+  cone.geometry.computeVertexNormals();cone.position.z=-.032;
+  turned(hat,night,[[.519,1.55],[.45,1.66]],.965).position.z=-.03;
+  turned(hat,gold,[[.461,1.654],[.45,1.675]],.97).position.z=-.03;
+  add(hat,new THREE.TorusGeometry(.088,.022,7,24,4.8),gold,0,1.642,.446).rotation.z=1.06;
+  star(hat,.034,1.665,.466,.675);
+  cord(hat,gold,[[.422,1.981,0],[.469,1.905,.023],[.499,1.824,.04]],.011);
+  star(hat,.501,1.794,.046,1.25);
+  for(const s of [-1,1])for(let i=0;i<3;i++)star(hat,s*(.163+i*.096),1.596,.419-.062*i,.455);
 }

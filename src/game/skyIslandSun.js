@@ -17,11 +17,12 @@ export function addIslandSky(scene){
   uniforms.mieDirectionalG.value=.79;
   uniforms.cloudCoverage.value=0;
   uniforms.islandNight={value:0};
+  uniforms.auroraTime={value:-1};
   // Make the disc readable at the game's overview scale.
   sky.material.fragmentShader=sky.material.fragmentShader.replace(
     /const float sunAngularDiameterCos = [^;]+;/,
     'const float sunAngularDiameterCos = 0.99982;',
-  ).replace('void main() {','uniform float islandNight;\nvoid main() {').replace('gl_FragColor = vec4( texColor, 1.0 );',`
+  ).replace('void main() {','uniform float islandNight,auroraTime;\nvoid main() {').replace('gl_FragColor = vec4( texColor, 1.0 );',`
     float zenith = smoothstep(-0.48, 0.47, direction.y);
     vec3 daylight = mix(vec3(0.68, 0.73, 0.86), vec3(0.21, 0.45, 0.79), zenith);
     float halo = pow(max(cosTheta, 0.0), 95.0);
@@ -36,10 +37,18 @@ export function addIslandSky(scene){
     nightColor += vec3(0.53,0.65,0.9)*star*step(0.83,starSeed)*smoothstep(0.005,0.29,direction.y);
     float moon = smoothstep(0.9991, 0.9995, dot(direction, normalize(vec3(0.28, 0.32, -0.85))));
     nightColor += moon * vec3(1.2, 1.3, 1.5);
+    if(auroraTime>=0.){
+      float a=atan(direction.z,direction.x),t=auroraTime*.13;
+      float wave=.112*sin(4.*a+t)+.057*cos(7.*a-.76*t)+.021*sin(13.*a+2.*t);
+      float h=direction.y-.125-wave;
+      float glow=smoothstep(-.06,.022,h)*exp(-max(0.,h)*6.1);
+      float threads=.80+.13*sin(128.*a+7.*wave)+.06*cos(327.*a+t);
+      nightColor+=mix(vec3(.025,.58,.44),vec3(.42,.12,.75),smoothstep(.02,.28,h))*glow*threads;
+    }
     gl_FragColor = vec4(mix(skyColor, nightColor, islandNight), 1.0);
   `);
   scene.add(sky);
-  return night=>{uniforms.islandNight.value=Number(night);};
+  return (night,aurora=-1)=>{uniforms.islandNight.value=Number(night);uniforms.auroraTime.value=aurora;};
 }
 
 // PCSS uses raw shadow depth to estimate how far the caster is from the receiver.

@@ -1,3 +1,5 @@
+import {makeCompanion} from './courierCompanion.js';
+import {OUTFIT_IDS,validPet} from '../story/delivery.mjs';
 import * as THREE from 'three';
 import {traveller} from './bellTravellers.js';
 import {createCourierRide} from './courierRide.js';
@@ -24,7 +26,7 @@ function cleanLook(value){
     const max=key==='hat'?6:2;
     if(Number.isInteger(value?.[key])&&value[key]>=0&&value[key]<=max)look[key]=value[key];
   }
-  if(value?.costume==='outfit_sky'||value?.costume==='outfit_red')look.costume=value.costume;
+  if(OUTFIT_IDS.includes(value?.costume))look.costume=value.costume;
   return look;
 }
 
@@ -44,7 +46,8 @@ export function sanitizeCourierPose(value){
     speed:numberIn(value.speed,0,48),pitch:numberIn(value.pitch,-.8,.8),lean:numberIn(value.lean,-1,1),
     dodgeLean:numberIn(value.dodgeLean,-1,1),diving:value.diving===true,
     boosting:value.boosting===true,momentum:numberIn(value.momentum,0,1),
-    pegasus:value.pegasus===true,parcel:value.parcel===true,look:cleanLook(value.look),
+    pegasus:value.pegasus===true,parcel:value.parcel===true,pet:validPet(value.pet),
+    look:cleanLook(value.look),
     sleeping,
     emote:space!=='air'&&value.mounted!==true&&!sleeping&&numberIn(value.speed,0,48)<=.22?
       sanitizeEmote(value.emote):null,
@@ -118,14 +121,19 @@ export function poseSleepingCourier(actor,clock){
   const {body,eyes}=actor.userData;
   if(!actor.userData.sleepDetails)actor.userData.sleepDetails={lids:makeSleepEyes(eyes||[]),quilt:makeSleepQuilt(actor)};
   const {lids,quilt}=actor.userData.sleepDetails;
-  const breath=.007*Math.sin(clock*2.2);
+  // Stow the bag inside the rig so the sleeping bounds follow the body.
+  // Keep it attached for disposal if a guest disconnects.
+  const {satchel,sleepPadding=0}=actor.userData;
+  if(satchel){satchel.visible=false;satchel.scale.setScalar(0);}
+  const breath=sleepPadding+.007*Math.sin(clock*2.2);
   body.position.z=breath;quilt.position.z=breath;
   for(const eye of eyes||[])eye.visible=false;
   for(const lid of lids)lid.visible=true;
   quilt.visible=true;
 }
 export function wakeSleepingCourier(actor){
-  const {eyes,sleepDetails}=actor.userData;
+  const {eyes,sleepDetails,satchel}=actor.userData;
+  if(satchel){satchel.visible=true;satchel.scale.setScalar(1);}
   for(const eye of eyes||[])eye.visible=true;
   if(sleepDetails){
     for(const lid of sleepDetails.lids)lid.visible=false;
@@ -226,12 +234,15 @@ export function advancePeerEmote(previous,next,step){
 // Pass the projected pose in the current local scene into this painter.
 // Interpolation is kept in network coordinates because each rider can use
 // a differently oriented flight scene while approaching the same island.
-export function createCourierPeers(scene,project,walk){
+export function createCourierPeers(scene,project,walk,room=null){
   const entries=new Map();
   const pendingChat=new Map();
+  const nestSlots=new Set();
   let activeScene=scene;
   function remove(id,entry){
     if(entry.model)disposeVisual(entry.model);
+    entry.companion?.dispose();
+    if(entry.nestSlot)nestSlots.delete(entry.nestSlot);
     disposeBadge(entry.badge);
     entry.root?.removeFromParent();
     entries.delete(id);
@@ -249,9 +260,14 @@ export function createCourierPeers(scene,project,walk){
       const name=normalizeCourierName(peer.name)||'小镇邮差';
       let entry=entries.get(peer.id);
       if(!entry){
+        let nestSlot=0;
+        if(room){for(let candidate=1;candidate<=3;candidate++)if(!nestSlots.has(candidate)){
+          nestSlot=candidate;nestSlots.add(candidate);break;
+        }}
         entry={name,target:pose,current:null,root:null,model:null,actor:null,saddle:null,badge:null,bubble:null,bubbleUntil:0,emote:null,
           offset:new THREE.Vector3(),
-          lookKey:'',badgeName:'',mounted:false,lastBuild:-Infinity};
+          lookKey:'',badgeName:'',mounted:false,lastBuild:-Infinity,nestSlot,
+          companion:room?makeCompanion(room,{x:(nestSlot||1)*.98,z:0}):null};
         entries.set(peer.id,entry);
       }else{
         entry.target=pose;
@@ -312,6 +328,7 @@ export function createCourierPeers(scene,project,walk){
     for(const entry of entries.values()){
       if(entry.current?.space!==entry.target.space)entry.offset.set(0,0,0);
       const pose=entry.current=interpolateCourierPose(entry.current,entry.target,step);
+      entry.companion?.update(pose.pet,clock,pose.sleeping);
       const position=project(pose);
       const distance=position&&Math.hypot(position.x-camera.position.x,position.y-camera.position.y,
         position.z-camera.position.z);
@@ -402,6 +419,7 @@ export function createCourierPeers(scene,project,walk){
     get size(){return entries.size;},
     get visibleCount(){return [...entries.values()].filter(visible).length;},
     get visibleSleepingCount(){return [...entries.values()].filter(entry=>visible(entry)&&entry.renderedSleeping).length;},
+    get visibleNestPetCount(){return activeScene===room?.scene?[...entries.values()].filter(entry=>entry.companion?.nest.visible).length:0;},
     get visibleEmotes(){return [...entries.values()].filter(entry=>visible(entry)&&entry.renderedEmote)
       .map(entry=>entry.renderedEmote).join(',');},
   };

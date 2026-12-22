@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Group, PerspectiveCamera, Scene, Vector3} from 'three';
-import {airDistance, atlas, bearing, wrap} from '../src/story/skyRoutes.mjs';
+import {atlas, bearing, wrap} from '../src/story/skyRoutes.mjs';
 import {START_Z} from '../src/story/courierRun.mjs';
 import {flightSpace, descend} from '../src/game/courierApproach.mjs';
 
@@ -45,24 +45,15 @@ test('straight flights on diagonal routes reach the actual pad facing its entran
   }
 });
 
-test('rerouting preserves the relative position and heading of both visible islands', () => {
-  for (const next of [atlas.home, atlas['山顶信箱']]) {
-    const first = atlas.market;
-    const {space, load, angle} = setup(first);
-    const rider = {x: (first.x + next.x) / 2, z: (first.z + next.z) / 2, y: 8};
-    const roots = [load(first.id).root, load(next.id).root];
-    function landmarks(target, rotation) {
-      const here = v();
-      space.update({...rider, left: airDistance(rider, target)}, here);
-      // Compare two distinct points per island in the rider's unchanged compass frame.
-      return roots.flatMap(root => [v(), v(2, 1, -4)].map(p =>
-        root.localToWorld(p).sub(here).applyAxisAngle(v(0, 1, 0), -rotation)));
-    }
-    const before = landmarks(first, angle);
-    const changed = space.aim({target: next});
-    assert.equal(changed.area.root, roots[1]);
-    landmarks(next, changed.angle).forEach((p, i) => same(p, before[i]));
-  }
+test('only actual endpoints can appear in a fixed corridor, even near other islands', () => {
+  const {space,load}=setup(atlas.market);
+  const here=v();
+  space.update({...atlas.home,left:120},here);
+  assert.ok(load('home').root.parent);
+  space.update({...atlas.school,left:100},here);
+  assert.equal(load('school').root.parent,null);
+  assert.equal(load('home').root.parent,null);
+  assert.ok(load('market').root.parent);
 });
 
 for (const timed of [false, true]) test(`descent matches both camera poses (timed=${timed})`, () => {

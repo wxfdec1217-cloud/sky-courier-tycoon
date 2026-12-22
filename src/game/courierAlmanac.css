@@ -1,0 +1,25 @@
+#toolbar .ledger #fair-guide {
+  display:block;pointer-events:auto;margin:5px 0 0;padding:3px 9px;border:1px solid #ffdf9866;
+  color:#ffe3a7;background:#f1b25813;border-radius:6px;box-shadow:none;font-size:13px;line-height:1.4;white-space:nowrap
+}
+#toolbar .ledger #fair-guide:hover {background:#ffdf9840;color:white}
+#panel.calendar,#panel.fair {width:min(590px,94vw)}
+.festival-sheet {display:flex;gap:17px;align-items:center;border-radius:14px;padding:17px 20px;margin-top:14px;background:#f9e0cf;border:1px solid #bd666348;color:#924437}
+.festival-sheet.star {background:#ebe4fd;color:#554986}
+.festival-sheet.sail {background:#d6f0ea;color:#15584f}
+#panel .festival-sheet p {margin:5px 0;font-size:15px;color:inherit}
+.fest-stamp {width:70px;height:70px;display:grid;place-items:center;flex-shrink:0;font-size:42px;border-radius:50%;border:4px double currentColor;transform:rotate(-12deg)}
+.festival-calendar {display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.festival-calendar article {display:grid;gap:4px;text-align:center;padding:10px 0;border-radius:7px;background:#fffcf1;border:1px solid #dfc59d;border-top:3px solid #d47c70}
+.festival-calendar .sail {border-top-color:#459288}
+.festival-calendar .star {border-top-color:#816cac}
+.festival-calendar span {font-size:14px;color:#8d5c2b}
+.festival-book {display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:14px;margin:17px 0}
+.festival-book span {opacity:.52}
+.festival-book .inked {color:#ab4331;font-weight:700;opacity:1}
+@media(max-width:740px){
+  #toolbar .ledger #fair-guide {font-size:11px;margin:2px;padding:1px 4px}
+  .ledger {flex-wrap:wrap}
+  .fest-stamp {display:none}
+  .festival-calendar {font-size:13px}
+}

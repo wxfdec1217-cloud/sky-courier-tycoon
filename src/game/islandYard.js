@@ -8,25 +8,28 @@ import {cottageWalls, islandCottage, islandGate, islandHeight} from './skyIsland
 export function buildIslandYard(island,renderer,obstacles,announce,roofFire){
   let seed=908;
   const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const fence=new THREE.Group(),spans=[];
+  island.add(fence);
   function fenceLine(points){
   for(let i=1;i<points.length;i++){
     const [x0,z0]=points[i-1],[x1,z1]=points[i],dx=x1-x0,dz=z1-z0;
     const length=Math.hypot(dx,dz),count=Math.ceil(length/1.03),angle=Math.atan2(dx,dz);
     for(let j=0;j<count;j++){
       const t=j/count,mid=(j+.5)/count,x=x0+dx*t,z=z0+dz*t,mx=x0+dx*mid,mz=z0+dz*mid;
-      box(island,[.16,.78,.17],[x,islandHeight(x,z)+.37,z],'#bf8d57');
-      box(island,[.19,.075,.20],[x,islandHeight(x,z)+.75,z],'#d3a06c');
+      box(fence,[.16,.78,.17],[x,islandHeight(x,z)+.37,z],'#bf8d57');
+      box(fence,[.19,.075,.20],[x,islandHeight(x,z)+.75,z],'#d3a06c');
       for(const height of [.23,.49]){
-        const bar=box(island,[.10,.115,length/count+.04],[mx,islandHeight(mx,mz)+height,mz],'#bc8a55');
+        const bar=box(fence,[.10,.115,length/count+.04],[mx,islandHeight(mx,mz)+height,mz],'#bc8a55');
         bar.rotation.y=angle;
       }
+      spans.push({x,z,mx,mz,angle,length:length/count});
       obstacles.push({x:mx,z:mz,w:.094,d:length/count/2,angle});
     }
   }
   }
   const half=islandGate.width/2,gateZ=islandGate.z;
-  fenceLine([[-half,gateZ],[-3.4,3.52],[-5.9,2.88],[-6.65,1.35],[-6.6,-1.24],[-5.8,-3.05],[-4.1,-3.65]]);
-  fenceLine([[half,gateZ],[3.15,3.52],[4.85,2.65],[5.48,1.4],[5.38,-1.1],[4.6,-2.95],[3.55,-3.55]]);
+  fenceLine([[-half,gateZ],[-3.4,3.52],[-5.9,2.88],[-6.65,1.35],[-6.6,-1.24],[-6.1,-3.68],[-5.26,-5.6],[-3.45,-6.94],[0,-7.41]]);
+  fenceLine([[half,gateZ],[3.15,3.52],[4.85,2.65],[5.48,1.4],[5.38,-1.1],[5.61,-3.58],[5.02,-5.64],[3.36,-6.94],[0,-7.41]]);
   const gate=new THREE.Group(),leaves=[];
   gate.position.set(0,islandHeight(0,gateZ),gateZ);
   island.add(gate);
@@ -80,7 +83,8 @@ export function buildIslandYard(island,renderer,obstacles,announce,roofFire){
   const doorCollider={x:0,z:doorPosition.z,w:.51,d:.075};
   let houseDoor;
   island.add(house);
-  obstacles.push(...cottageWalls,doorCollider);
+  const homeWalls=cottageWalls.map(w=>({...w}));
+  obstacles.push(...homeWalls,doorCollider);
   const assets=import.meta.env.BASE_URL+'models/';
   const assetUrl=name=>globalThis.skyIslandAssets?.[name]??assets+name;
   const loader=new GLTFLoader();
@@ -109,7 +113,7 @@ export function buildIslandYard(island,renderer,obstacles,announce,roofFire){
   island.add(group);
   }
   const reusedAssets=[
-  ['stylized/Tree_Medium_Green.glb',{x:4.6,z:-2.5,height:4.65,width:1.17,yaw:.48,plant:true}],
+  ['stylized/Tree_Medium_Green.glb',{x:5.15,z:-4.8,height:4.65,width:1.17,yaw:.48,plant:true}],
   ['stylized/SM_Bush_01.glb',{x:-6.4,z:-2.9,height:.66,yaw:1.43,plant:true}],
   ['stylized/SM_Bush_01.glb',{x:4.05,z:-2.24,height:.49,yaw:-1.05,plant:true}],
   ['stylized/SM_Bush_01.glb',{x:6.6,z:-2.7,height:.55,yaw:.88,plant:true}],
@@ -118,7 +122,7 @@ export function buildIslandYard(island,renderer,obstacles,announce,roofFire){
   ['stylized/SM_Lantern_Box.glb',{x:-1.24,z:.72,height:.39,yaw:.23,lift:.65}],
   ];
   box(island,[.085,.69,.085],[-1.24,islandHeight(-1.24,.72)+.33,.72],'#95683d');
-  obstacles.push({x:4.6,z:-2.5,radius:.38},{x:-1.24,z:.72,radius:.13});
+  obstacles.push({x:5.15,z:-4.8,radius:.38},{x:-1.24,z:.72,radius:.13});
   const gardenReady=Promise.all(reusedAssets.map(([name,settings])=>placeAsset(name,settings))).then(()=>{
   renderer.domElement.dataset.gardenAssets='ready';
   }).catch(error=>{console.error(error);announce('部分庭院模型加载失败，请刷新页面。');});
@@ -154,7 +158,7 @@ export function buildIslandYard(island,renderer,obstacles,announce,roofFire){
   renderer.domElement.dataset.cottageAsset='fantasy-mushroom-house.glb';
   }).catch(error=>{console.error(error);announce('蘑菇屋模型加载失败，请刷新重试。');});
 
-  return {house,houseBounds,doorPosition,doorCollider,gate,gateZ,half,gateWall,leaves,mailbox,
+  return {fence,spans,homeWalls,house,houseBounds,doorPosition,doorCollider,gate,gateZ,half,gateWall,leaves,mailbox,
     ready:Promise.all([houseReady,gardenReady]),houseReady,gardenReady,
     get houseDoor(){return houseDoor;}};
 }

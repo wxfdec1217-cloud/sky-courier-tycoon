@@ -12,7 +12,7 @@ const buy = (state, id) => assert.ok(buyDeliveryItem(state.delivery, state, id),
 test('the free letter, failed purchases and duplicate purchases do not fill extra slots', () => {
   const state = loadCourier(), d = state.delivery;
   const p = wealthProgress(d);
-  assert.equal(p.total, 15);
+  assert.equal(p.total, 34);
   assert.equal(p.completed, 0);
   assert.equal(p.unlocked, false);
   assert.equal(p.day, null);
@@ -31,6 +31,7 @@ test('the free letter, failed purchases and duplicate purchases do not fill extr
 test('old saves recover only evidenced purchases and migrate a completed collection', () => {
   const legacy = freshDelivery();
   delete legacy.wealthDay;
+  delete legacy.yard;
   delete legacy.purchasedGoods;
   for (let i=1; i<19; i++) finishDeliveryDay(legacy);
   legacy.cargoStock.cargo_hat = 1;
@@ -54,13 +55,13 @@ test('old saves recover only evidenced purchases and migrate a completed collect
 
 test('all goods and both maximum upgrades unlock once, with deliveries and shopping after the award', () => {
   let state = loadCourier();
-  state.coins = 500;
+  state.coins = 1500;
   for (let day = 1; day <= 4; day++) {
     const d = state.delivery;
     if (day <= 3) buy(state, 'house_upgrade');
     if (day <= 2) buy(state, 'courier_upgrade');
     if (day === 1) {
-      for (const id of ['parcel_sugar', 'lamp','rug','shelf','outfit_sky','outfit_red']) buy(state, id);
+      for(const item of DELIVERY_ITEMS.filter(i=>['pet','yard','furniture','outfit','supply'].includes(i.type)))buy(state,item.id);
     }
     for (const order of d.orders) {
       if (order.cargoId !== 'cargo_letter') buy(state, order.cargoId);
@@ -74,7 +75,7 @@ test('all goods and both maximum upgrades unlock once, with deliveries and shopp
   }
   for (const id of ['pegasus','moon_route','aurora_route']) buy(state, id);
   const p = wealthProgress(state.delivery);
-  assert.equal(p.completed, 14);
+  assert.equal(p.completed, 33);
   assert.equal(p.unlocked, false);
   assert.deepEqual(p.items.filter(i => !i.complete).map(i => [i.id, i.count, i.required]), [['courier_upgrade',2,3]]);
   buy(state, 'courier_upgrade');

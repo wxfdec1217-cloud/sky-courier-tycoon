@@ -34,12 +34,18 @@ function plantTemplate(name){
   return ready;
 }
 
-async function plant(parent,name,sites,height){
+async function plant(parent,name,sites,height,canopy){
   if(!sites.length)return;
   const {size,parts}=await plantTemplate(name);
   const dummy=new THREE.Object3D();
   for(const {geometry,material,base} of parts){
-    const mesh=new THREE.InstancedMesh(geometry,material,sites.length);
+    let surface=material;
+    if(canopy && /leaf|leaves|bush/i.test(material.name)){
+      // Clone just the leaf grade. Trunks and texture maps are still shared.
+      surface=material.clone();
+      islandFoliage(surface,canopy);
+    }
+    const mesh=new THREE.InstancedMesh(geometry,surface,sites.length);
     mesh.name=name;
     mesh.castShadow=mesh.receiveShadow=true;
     sites.forEach(([x,z,h,yaw=0],index)=>{
@@ -56,19 +62,19 @@ async function plant(parent,name,sites,height){
 
 export function addCourierGarden(root,{
   bounds=[-10,10,-10,10],height=()=>0,coverage=()=>1,
-  trees=[],bushes=[],spacing=.091,
+  trees=[],bushes=[],spacing=.091,blades,canopy,flowerChance=.014,
 }={}){
   const flora=new THREE.Group(),grass=new THREE.Group();
   flora.name='云上庭院 · 树木与灌木';
   grass.name='云上庭院 · 草甸与花瓣';
   root.add(flora,grass);
   const meadow=makeSkyIslandMeadow(grass,{
-    bounds,height,coverage,spacing,fixed:true,flowerChance:.014,
+    bounds,height,coverage,spacing,fixed:true,flowerChance,blades,
     canPlantFlowers:()=>true,soilCut:()=>false,
   });
   const petals=makeIslandPetals(grass,height,1,.27,{center:pos=>pos});
   const ready=Promise.all([
-    meadow.ready,plant(flora,tree,trees,height),
+    meadow.ready,plant(flora,tree,trees,height,canopy),
     plant(flora,shrub,bushes.filter(s=>!s[4]),height),
     plant(flora,rose,bushes.filter(s=>s[4]),height),
   ]).then(([counts])=>counts);

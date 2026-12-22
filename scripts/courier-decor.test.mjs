@@ -22,7 +22,7 @@ test('old courier saves retain ownership and automatically display their default
   for(const furniture of DECOR_FURNITURE)
     assert.deepEqual(state.decor.furniture[furniture.id],defaults);
   assert.deepEqual(state.decor,normalizeDecor());
-  assert.equal(wealthProgress(state.delivery).total,15);
+  assert.equal(wealthProgress(state.delivery).total,34);
   assert.equal(wealthProgress(state.delivery).completed,2);
 });
 

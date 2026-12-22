@@ -134,7 +134,7 @@ export function createWeatherBanks(root,g){
     for(const {bank,item,puffs,warn,shower} of banks){
       const p=hazardPosition(g,item),x=p.x-g.x,y=p.y-g.y,z=p.z-g.z;
       const d=Math.hypot(x,y,z),ahead=x*Math.sin(g.yaw)+z*Math.cos(g.yaw);
-      const fade=smoothstep(ahead,-4,4)*(1-smoothstep(d,125,165));
+      const fade=smoothstep(ahead,-4,4)*(1-smoothstep(d,54,72));
       bank.visible=fade>0;
       if(!bank.visible)continue;
       bank.position.set(p.x,p.y+1.35,p.z);

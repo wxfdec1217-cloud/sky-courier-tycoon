@@ -2,6 +2,7 @@ import test, {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
+import * as THREE from 'three';
 
 // Load the actual browser module, including its CSS dependency, through Vite.
 // No network authorization or real VibeHub room is needed for these tests.
@@ -12,6 +13,7 @@ const server=await createServer({
 });
 after(()=>server.close());
 const {sanitizeNetworkPose,createLocalSync,createVibeSync,mergeRoomHistory}=await server.ssrLoadModule('/src/game/courierOnline.js');
+const {sanitizeCourierPose,createCourierPeers}=await server.ssrLoadModule('/src/game/courierPeers.js');
 const {createRoomWorldSession,ROOM_START_MINUTE,ROOM_END_MINUTE,ROOM_SLEEP_MS}=await server.ssrLoadModule('/src/story/courierRoomState.mjs');
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -32,7 +34,7 @@ function flight(x=7){
 function player(name){
   const view={peers:[],members:[],chat:[],x:7,room:null};
   return Object.assign(view,{
-    getName:()=>name,getPose:()=>flight(view.x),
+    getName:()=>name,getPose:()=>view.pose??flight(view.x),
     onPeers:peers=>{view.peers=peers;},
     onMembers:members=>{view.members=members;},
     onChat:message=>view.chat.push(message),
@@ -53,6 +55,14 @@ test('Network poses retain the actual flight and arrival state, while malformed 
   assert.equal(styled.look.style,2);
   assert.equal(styled.look.costume,'outfit_red');
   assert.ok(styled.look.hat<7);
+  for(const sanitize of [sanitizeNetworkPose,sanitizeCourierPose]){
+    for(const pet of ['pet_cat','pet_dog','pet_bunny']){
+      const petFlight=sanitize({...flight(),pet,parcel:true,petAboard:true});
+      assert.equal(petFlight.pet,pet);
+      assert.equal(Object.hasOwn(petFlight,'petAboard'),false);
+    }
+    assert.equal(sanitize({...flight(),pet:'invalid',parcel:true,petAboard:true}).pet,'');
+  }
   assert.equal(sanitizeNetworkPose({...flight(),x:Infinity}),null);
   assert.equal(sanitizeNetworkPose({...flight(),space:'ground:unknown'}),null);
   assert.equal(sanitizeNetworkPose({...flight(),arrival:{site:'invalid',x:0,y:0,z:0,yaw:0}}).arrival,null);
@@ -63,6 +73,46 @@ test('Network poses retain the actual flight and arrival state, while malformed 
   const bed=sanitizeNetworkPose({...flight(),space:'room:home',mounted:false,sleeping:true,emote:{id:'wave',elapsed:0}});
   assert.equal(bed.sleeping,true);assert.equal(bed.emote,null);
   assert.equal(sanitizeNetworkPose({...flight(),sleeping:true}).sleeping,false);
+});
+
+test('Room pet models stay in spaced home nests during flights and clean up after peers leave',()=>{
+  const previousDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
+  const context={measureText:text=>({width:Array.from(text).length*14}),beginPath(){},roundRect(){},fill(){},stroke(){},
+    moveTo(){},lineTo(){},fillText(){},scale(){}};
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:()=>({width:0,height:0,getContext:()=>context})}});
+  const roomScene=new THREE.Scene(),flightScene=new THREE.Scene();
+  const room={scene:roomScene,nest:{x:0,z:0}};
+  const peers=createCourierPeers(flightScene,pose=>({x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw}),()=>{},room);
+  const camera=new THREE.PerspectiveCamera();camera.position.set(0,1.6,8);
+  const idle=(id,x)=>({id,name:id,pose:{space:'room:home',x,y:0,z:0,yaw:0,mounted:false,pet:id==='A'?'pet_cat':'pet_dog'}});
+  try{
+    peers.setPeers([idle('A',0),idle('B',1)]);
+    peers.update(.016,1,camera,null,roomScene);
+    assert.equal(peers.visibleNestPetCount,2);
+    const nests=roomScene.children.filter(node=>node.name==='courier-pet-nest');
+    const nestXs=nests.map(nest=>nest.position.x).sort((a,b)=>a-b);
+    assert.deepEqual(nestXs,[.98,1.96]);
+
+    peers.setPeers([{id:'A',name:'A',pose:{...flight(),pet:'pet_cat',parcel:true,petAboard:true}}]);
+    peers.update(.016,2,camera,null,flightScene);
+    assert.equal(peers.visibleNestPetCount,0);
+    assert.equal(nests[0].parent,roomScene);
+    assert.equal(nests[0].visible,true);
+
+    peers.setPeers([idle('A',0)]);
+    peers.update(.016,3,camera,null,roomScene);
+    assert.equal(peers.visibleNestPetCount,1);
+
+    peers.setPeers([]);
+    assert.equal(peers.size,0);
+    assert.equal(peers.visibleNestPetCount,0);
+    assert.equal(nests.every(nest=>nest.parent===null),true);
+    assert.equal(roomScene.children.some(node=>node.name==='online-courier'),false);
+    assert.equal(flightScene.children.some(node=>node.name==='online-courier'),false);
+  }finally{
+    peers.dispose();
+    if(previousDocument)Object.defineProperty(globalThis,'document',previousDocument);else delete globalThis.document;
+  }
 });
 
 test('The room host synchronizes time and advances only when every member confirms sleep',()=>{
@@ -203,6 +253,12 @@ test('Two local BroadcastChannel peers discover each other, sync position and re
       tick();
       return second.peers[0]?.pose.x===19;
     },'Updated position was not received');
+    first.pose={...flight(19),pet:'pet_cat',parcel:true,petAboard:true};
+    await until(()=>{tick();return second.peers[0]?.pose.parcel===true;},'Delivery pose was not synchronized');
+    assert.equal(Object.hasOwn(second.peers[0].pose,'petAboard'),false);
+    first.pose={space:'room:home',x:0,y:0,z:0,yaw:0,mounted:false,pet:'pet_cat'};
+    await until(()=>{tick();return second.peers[0]?.pose.space==='room:home';},'Home pose was not synchronized');
+    assert.equal(second.peers[0].pose.pet,'pet_cat');
     b.leave();
     await until(()=>first.peers.length===0&&first.members.length===0,'Departing courier was not removed');
   }finally{

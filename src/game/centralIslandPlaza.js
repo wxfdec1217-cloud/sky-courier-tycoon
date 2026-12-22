@@ -737,5 +737,5 @@ export function makeCentralIsland(parent){
   return nearest;
  }
  setNight(true);
- return {site,crossing,gathering,clue,exit,guests:party.guests,height,canWalk,nearbySeat,nearbyGuest,update,setNight};
+ return {site,crossing,gathering,clue,exit,guests:party.guests,height,canWalk,nearbySeat,nearbyGuest,update,setNight,pavement};
 }

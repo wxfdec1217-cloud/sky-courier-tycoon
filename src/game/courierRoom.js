@@ -646,6 +646,7 @@ export function createCourierRoom(){
     if(field==='placed'&&value)return canFit(id,layouts[id],!!layouts[id].custom);
     return true;
   }
+  const nest={x:-1.81,z:1.214,radius:.416};
   function refresh(delivery,rawDecor){
     level=THREE.MathUtils.clamp(Math.floor(delivery.houseLevel||0),0,3);
     const decoration=normalizeDecor(rawDecor,delivery.furniture||[],level);
@@ -672,6 +673,12 @@ export function createCourierRoom(){
       else item.placed=false;
     }
     blockers=[...fixedBlockers,...[...placed].filter(id=>id!=='rug').map(id=>furnitureFootprint(id,layouts[id]))];
+    // Find space at the foot of the bed without moving previously placed furniture.
+    // A personal companion must never change the shared furniture layout.
+    const places=[[-1.81,1.214],[-1.49,1.235],[-1.81,1.77],[-1.25,1.89],[-1.87,2.168],[-.61,1.214]];
+    const free=places.find(([x,z])=>!blockers.some(o=>footprintOverlap({x,z,radius:nest.radius},o)));
+    [nest.x,nest.z]=free??places[0];
+    if(delivery.pet)blockers.push(nest);
     globe.visible=level===3;
     const theme=decoration.theme,palette=starterPalette(theme);
     if(activeTheme!==theme){
@@ -702,7 +709,7 @@ export function createCourierRoom(){
   }
   refresh({});
   return {
-    scene,points,refresh,get level(){return level;},
+    scene,points,nest,refresh,get level(){return level;},
     setSleepingCapacity:beds.capacity,sleepPosition:beds.sleepPosition,
     canWalk(x,z){return room.canWalk(x,z)&&!blockers.some(o=>hitsObstacle(x,z,o,.226));},
     getFurniturePlacement(id){

@@ -1,5 +1,5 @@
 import {loadCourier,COURIER_SAVE,endDay} from './courierRun.mjs';
-import {loadDelivery,settleDelivery,wealthProgress} from './delivery.mjs';
+import {normalizeYard,loadDelivery,settleDelivery,wealthProgress} from './delivery.mjs';
 import {DECOR_FURNITURE,normalizeDecor} from './courierDecor.mjs';
 
 const ROOM_SAVE_PREFIX=COURIER_SAVE+'-room';
@@ -57,13 +57,14 @@ export function normalizeRoomHouse(raw){
   const furniture=DECOR_FURNITURE.filter(item=>owned.includes(item.id)).map(item=>item.id);
   const landscape=[1,2].includes(raw?.landscape)?raw.landscape:0;
   const scenery=['sun','bloom','snow'].slice(0,landscape+1).includes(raw?.scenery)?raw.scenery:'sun';
-  return {houseLevel,furniture,decor:normalizeDecor(raw?.decor,furniture,houseLevel),landscape,scenery};
+  return {houseLevel,furniture,yard:normalizeYard(raw?.yard),decor:normalizeDecor(raw?.decor,furniture,houseLevel),landscape,scenery};
 }
 
 export function getRoomHouse(state){
   return normalizeRoomHouse({
     houseLevel:state.delivery.houseLevel,
     furniture:state.delivery.furniture,
+    yard:state.delivery.yard,
     decor:state.decor,
     landscape:state.landscape,
     scenery:state.scenery,
@@ -75,6 +76,9 @@ export function diffRoomHouse(previous,next){
   for(const key of ['houseLevel','furniture','landscape','scenery']){
     if(JSON.stringify(before[key])!==JSON.stringify(after[key]))patch[key]=after[key];
   }
+  const acquired=after.yard.owned.filter(id=>!before.yard.owned.includes(id));
+  const equipped=Object.fromEntries(Object.entries(after.yard.equipped).filter(([slot,id])=>before.yard.equipped[slot]!==id));
+  if(acquired.length||Object.keys(equipped).length)patch.yard={owned:acquired,equipped};
   const decor={};
   if(before.decor.theme!==after.decor.theme)decor.theme=after.decor.theme;
   const furniture={};
@@ -134,6 +138,7 @@ export function applyRoomState(state,roomState,{countMissed=true}={}){
   if(houseChanged){
     state.delivery.houseLevel=house.houseLevel;
     state.delivery.furniture=house.furniture;
+    state.delivery.yard=house.yard;
     state.decor=house.decor;
     state.landscape=house.landscape;
     state.scenery=house.scenery;

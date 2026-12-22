@@ -18,13 +18,67 @@ export const DELIVERY_ITEMS = Object.freeze([
   {id: 'lamp', name: '云朵台灯', price: 12, type: 'furniture', description: '给小屋添一盏暖灯。'},
   {id: 'rug', name: '星星地毯', price: 14, type: 'furniture', description: '软乎乎的星星图案地毯。'},
   {id: 'shelf', name: '包裹置物架', price: 16, type: 'furniture', description: '把每日送货纪念章摆出来。'},
-  {id: 'outfit_sky', name: '晴空外套', price: 10, type: 'outfit', description: '配铜框飞行护目镜、羽翼耳罩和双排扣骑手外套。'},
-  {id: 'outfit_red', name: '红莓斗篷', price: 13, type: 'outfit', description: '莓果兜帽、绣边大披风与蝴蝶结蓬裙。'},
+  {id: 'outfit_sky', name: '晴空外套', price: 10, type: 'outfit', coat:'#387bbc', description: '配铜框飞行护目镜、羽翼耳罩和双排扣骑手外套。'},
+  {id: 'outfit_red', name: '红莓斗篷', price: 13, type: 'outfit', coat:'#ac2544', description: '莓果兜帽、绣边大披风与蝴蝶结蓬裙。'},
+  {id:'outfit_bloom',name:'蔷薇花匠',price:16,type:'outfit',coat:'#bc576c',description:'花环草帽、奶油围裙和层叠的玫瑰裙摆。'},
+  {id:'outfit_sail',name:'海盐水手',price:18,type:'outfit',coat:'#236698',description:'白色海军帽、方领短衫和红领巾，搭配条纹短裤。'},
+  {id:'outfit_bunny',name:'初雪绒兔',price:22,type:'outfit',coat:'#859fce',description:'一对长兔耳，配雪绒帽、毛球围巾和短靴。'},
+  {id:'outfit_moon',name:'月夜占星师',price:28,type:'outfit',coat:'#554285',description:'弯尖巫帽、星轨披肩和金边夜空长裙。'},
+  {id:'house_pine',name:'松木山居',price:36,type:'yard',slot:'house',description:'青瓦尖顶、壁炉烟囱和木梁山墙，窗边开着小雏菊。'},
+  {id:'house_rose',name:'蔷薇庄园',price:88,type:'yard',slot:'house',description:'粉瓦双翼、拱窗、花藤露台和玫瑰窗。'},
+  {id:'house_star',name:'星月城堡',price:168,type:'yard',slot:'house',description:'金边蓝顶、星盘、月牙尖塔与悬挂星灯。'},
+  {id:'fence_rose',name:'白露花篱',price:12,type:'yard',slot:'fence',description:'奶油白尖桩和粉色蔷薇，院门也一起更换。'},
+  {id:'fence_star',name:'鎏金星栏',price:20,type:'yard',slot:'fence',description:'靛青护栏、金色尖饰和发光的门柱灯。'},
+  {id:'mail_rose',name:'花鸟信箱',price:8,type:'yard',slot:'mail',description:'红色小屋信箱，屋顶停着一只小鸟。'},
+  {id:'mail_star',name:'羽翼信箱',price:14,type:'yard',slot:'mail',description:'一双白羽托住夜蓝邮筒，正面有金色星章。'},
+  {id:'garden_rose',name:'蔷薇花架',price:18,type:'yard',slot:'garden',description:'鲜花沿拱架盛开，成簇的蔷薇从花坛探出头来。'},
+  {id:'plant_tulip',name:'彩虹郁金香',price:6,type:'yard',slot:'plant',description:'一篮红、黄、粉色球根。在院子里选块地种下，随时可以移栽。'},
+  {id:'plant_cherry',name:'春樱树',price:20,type:'yard',slot:'plant',description:'满枝浅粉樱花，树下落着零星的花瓣。'},
+  {id:'plant_lemon',name:'柠檬树',price:15,type:'yard',slot:'plant',description:'常青的小果树，枝叶间结着金黄的柠檬。'},
+  {id:'pet_cat',name:'奶糖小猫',price:18,type:'pet',description:'虎斑小猫，喜欢举着尾巴散步。在床边按 E 可以给它取名。'},
+  {id:'pet_dog',name:'可可小狗',price:18,type:'pet',description:'垂耳小狗，脖子上系着红领巾。在床边按 E 可以给它取名。'},
+  {id:'pet_bunny',name:'奶油小兔',price:18,type:'pet',description:'粉耳朵的小白兔，一蹦一跳地在家等你。在床边按 E 可以给它取名。'},
+  {id:'garden_star',name:'月光许愿池',price:32,type:'yard',slot:'garden',description:'新月与星芒倒映在水中，晶簇围着石砌小水池。'},
 ]);
+
+export const YARD_SLOTS=Object.freeze({house:'住宅',fence:'围栏',mail:'信箱',garden:'花园',plant:'种植'});
+export const plantBeds={plant:'左后院',plantFront:'门前',plantRight:'右花圃'};
+export const yardKeys=[...Object.keys(YARD_SLOTS),'plantFront','plantRight'];
+const matchesSlot=(item,slot)=>item.slot===(Object.hasOwn(plantBeds,slot)?'plant':slot);
+export const petItems=DELIVERY_ITEMS.filter(i=>i.type==='pet');
+export const validPet=id=>petItems.some(p=>p.id===id)?id:'';
+export function cleanPetName(name){
+  return typeof name==='string'?Array.from(name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,'').trim()).slice(0,10).join(''):'';
+}
+export function petName(d,id=d.pet){
+  return d.petNames?.[id]||petItems.find(i=>i.id===id)?.name||'';
+}
+export function choosePet(d,id,name){
+  if(!d.pets.includes(id))return false;
+  d.pet=id;
+  if(name!==undefined)d.petNames[id]=cleanPetName(name);
+  return true;
+}
+export const yardItems=DELIVERY_ITEMS.filter(item=>item.type==='yard');
+export function normalizeYard(raw){
+  const owned=yardItems.filter(item=>Array.isArray(raw?.owned)&&raw.owned.includes(item.id)).map(item=>item.id);
+  const equipped={};
+  for(const slot of yardKeys){
+    const id=raw?.equipped?.[slot];
+    equipped[slot]=owned.includes(id)&&yardItems.some(item=>item.id===id&&matchesSlot(item,slot))?id:'';
+  }
+  return {owned,equipped};
+}
+export function setExterior(state,slot,id){
+  if(!yardKeys.includes(slot))return false;
+  if(id!==''&&(!state.yard.owned.includes(id)||!yardItems.some(item=>matchesSlot(item,slot)&&item.id===id)))return false;
+  state.yard.equipped[slot]=id;
+  return true;
+}
 
 const CARGO_IDS = ['cargo_letter', 'cargo_cake', 'cargo_flower', 'cargo_seed', 'cargo_hat'];
 const FURNITURE_IDS = ['lamp', 'rug', 'shelf'];
-const OUTFIT_IDS = ['outfit_sky', 'outfit_red'];
+export const OUTFIT_IDS = DELIVERY_ITEMS.filter(item=>item.type==='outfit').map(item=>item.id);
 const ROUTE_IDS = new Set(Object.keys(DELIVERY_ROUTES));
 const ITEMS_BY_ID = new Map(DELIVERY_ITEMS.map(item => [item.id, item]));
 const safeCount = (value, max = 100000) => Number.isSafeInteger(value) && value >= 0 ? Math.min(value, max) : 0;
@@ -110,6 +164,8 @@ export function wealthProgress(state) {
       case 'pegasus': count = Number(state.pegasus); break;
       case 'route': count = Number(has(state.routes, routeId)); break;
       case 'furniture': count = Number(has(state.furniture, id)); break;
+      case 'pet': count=Number(has(state.pets,id));break;
+      case 'yard': count = Number(has(state.yard?.owned,id)); break;
       case 'outfit': count = Number(has(state.outfits, id)); break;
       default: count = Number(has(state.purchasedGoods, id));
     }
@@ -132,6 +188,7 @@ export function freshDelivery() {
     pegasus: false,
     routes: ['meadow'],
     furniture: [],
+    yard: normalizeYard(),pets:[],pet:'',petNames:{},
     outfits: ['courier'],
     outfit: 'courier',
     supplies: 0,
@@ -157,6 +214,10 @@ export function loadDelivery(raw) {
   state.pegasus = raw.pegasus === true;
   state.routes = normalizeRoutes(raw.routes, state.pegasus);
   state.furniture = Array.isArray(raw.furniture) ? [...new Set(raw.furniture.filter(id => FURNITURE_IDS.includes(id)))] : [];
+  state.yard = normalizeYard(raw.yard);
+  state.pets=petItems.filter(i=>Array.isArray(raw.pets)&&raw.pets.includes(i.id)).map(i=>i.id);
+  state.pet=state.pets.includes(raw.pet)?raw.pet:state.pets[0]??'';
+  state.petNames=Object.fromEntries(state.pets.map(id=>[id,cleanPetName(raw.petNames?.[id])]));
   state.outfits = ['courier', ...(Array.isArray(raw.outfits) ? [...new Set(raw.outfits.filter(id => OUTFIT_IDS.includes(id)))] : [])];
   state.outfit = state.outfits.includes(raw.outfit) ? raw.outfit : 'courier';
   state.supplies = safeCount(raw.supplies, 50);
@@ -202,7 +263,11 @@ export function loadDelivery(raw) {
   state.purchasedGoods = DELIVERY_ITEMS.filter(item => consumable(item) &&
     (receipts.has(item.id) || (item.type === 'supply' ? state.supplies : state.cargoStock[item.id]) > 0)
   ).map(item => item.id);
-  state.wealthDay = safeCount(raw.wealthDay, state.day) || wealthProgress(state).day;
+  const collection=wealthProgress(state);
+  // Carry forward a pre-yard collection even on saves made before the award date was recorded.
+  const legacy=!Object.hasOwn(raw,'yard')&&collection.items.filter(i=>!['pet','yard'].includes(i.type)&&
+    (i.type!=='outfit'||['outfit_red','outfit_sky'].includes(i.id))).every(i=>i.complete);
+  state.wealthDay = safeCount(raw.wealthDay, state.day) || (legacy?state.day:collection.day);
   state.activeOrderId = typeof raw.activeOrderId === 'string' ? raw.activeOrderId : null;
   if (state.activeOrderId) {
     const active = state.orders.find(order => order.id === state.activeOrderId);
@@ -279,6 +344,8 @@ export function canBuyDeliveryItem(state, itemId) {
   if (itemId === 'aurora_route') return state.pegasus && has(state.routes, 'moon') && state.delivered >= 12 && !has(state.routes, 'aurora');
   if (itemId === 'house_upgrade') return state.houseLevel < 3;
   if (itemId === 'courier_upgrade') return state.courierLevel < 3;
+  if(item.type==='pet')return !state.pets.includes(itemId);
+  if (item.type==='yard') return !state.yard.owned.includes(itemId);
   if (FURNITURE_IDS.includes(itemId)) return !has(state.furniture, itemId);
   if (itemId.startsWith('outfit_')) return !has(state.outfits, itemId);
   return item.type === 'supply' || item.type === 'cargo';
@@ -297,6 +364,8 @@ export function buyDeliveryItem(state, story, itemId) {
   else if (item.type === 'pegasus') state.pegasus = true;
   else if (item.type === 'route') state.routes = [...new Set([...state.routes, item.routeId])];
   else if (item.type === 'furniture') state.furniture.push(itemId);
+  else if(item.type==='pet'){state.pets.push(itemId);state.pet=itemId;}
+  else if (item.type === 'yard') state.yard.owned.push(itemId);
   else if (item.type === 'outfit') state.outfits.push(itemId);
   if (consumable(item) && !has(state.purchasedGoods, itemId)) state.purchasedGoods.push(itemId);
   if (state.wealthDay == null) state.wealthDay = wealthProgress(state).day;

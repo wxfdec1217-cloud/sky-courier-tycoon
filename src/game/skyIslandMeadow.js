@@ -8,7 +8,7 @@ import alphaUrl from './vendor/stylized-meadow/flowers-alpha.png?inline';
 import colorUrl from './vendor/stylized-meadow/flowers-color.png?inline';
 import noiseUrl from './vendor/stylized-meadow/perlin.webp?inline';
 
-export function islandWindMaterial(time,player,noise,height,flowers=false,atlas=null,soil=null){
+export function islandWindMaterial(time,player,noise,height,flowers=false,atlas=null,soil=null,blades){
   const material=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,roughness:.85,
     ...(flowers?{map:atlas,alphaTest:.5,alphaToCoverage:true}:{})});
   material.onBeforeCompile=shader=>{
@@ -69,8 +69,8 @@ export function islandWindMaterial(time,player,noise,height,flowers=false,atlas=
       `);
     }else{
       Object.assign(shader.uniforms,{
-        meadowRoot:{value:new THREE.Color('#76a25a')},meadowTip:{value:new THREE.Color('#a6c75c')},
-        meadowRootB:{value:new THREE.Color('#89a34d')},meadowTipB:{value:new THREE.Color('#cdd46c')},
+        meadowRoot:{value:new THREE.Color(blades?.[0]??'#76a25a')},meadowTip:{value:new THREE.Color(blades?.[1]??'#a6c75c')},
+        meadowRootB:{value:new THREE.Color(blades?.[2]??'#89a34d')},meadowTipB:{value:new THREE.Color(blades?.[3]??'#cdd46c')},
       });
       shader.fragmentShader='uniform vec3 meadowRoot, meadowTip, meadowRootB, meadowTipB;\n'+shader.fragmentShader;
       shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
@@ -122,7 +122,7 @@ function meadowAssets(){
   return sharedMeadow;
 }
 
-export function makeSkyIslandMeadow(parent,{height,coverage,canPlantFlowers,soilCut,bounds=[-10,10,-6.2,8.6],spacing=.091,flowerChance=.012,fixed=false}){
+export function makeSkyIslandMeadow(parent,{height,coverage,canPlantFlowers,soilCut,bounds=[-10,10,-6.2,8.6],spacing=.091,flowerChance=.012,fixed=false,blades}){
   const time={value:0},player={value:new THREE.Vector3(90,0,90)},dummy=new THREE.Object3D();
   const grassSites=[],flowerSites=[];
   let seed=113;
@@ -170,7 +170,7 @@ export function makeSkyIslandMeadow(parent,{height,coverage,canPlantFlowers,soil
   }
   const ready=meadowAssets().then(({grass,flower,atlas})=>{
     const pairs=[
-      [grass.geometry,islandWindMaterial(time,player,grass.noise,grass.height),grassSites,'Stylized Scene grass'],
+      [grass.geometry,islandWindMaterial(time,player,grass.noise,grass.height,false,null,null,blades),grassSites,'Stylized Scene grass'],
       [flower.geometry,islandWindMaterial(time,player,grass.noise,flower.height,true,atlas),flowerSites,'Stylized Scene flowers'],
     ];
     for(const [geometry,material,sites,name] of pairs){

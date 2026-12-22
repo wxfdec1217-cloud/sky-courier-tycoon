@@ -1,3 +1,4 @@
+import {normalizeYard,setExterior} from './delivery.mjs';
 import {normalizeRoomHouse} from './courierRoomSave.mjs';
 
 export const ROOM_START_MINUTE=7*60;
@@ -28,6 +29,11 @@ export function mergeRoomHouse(world,patch){
   if(Array.isArray(patch.furniture))next.furniture=[...new Set([...world.furniture,...patch.furniture])];
   if(nonnegative(patch.landscape))next.landscape=Math.max(world.landscape,Math.min(2,patch.landscape));
   if(typeof patch.scenery==='string')next.scenery=patch.scenery;
+  if(object(patch.yard)){
+    const added=normalizeYard(patch.yard).owned;
+    next.yard=normalizeYard({owned:[...world.yard.owned,...added],equipped:world.yard.equipped});
+    if(object(patch.yard.equipped))for(const [slot,id] of Object.entries(patch.yard.equipped))setExterior(next,slot,id);
+  }
   if(object(patch.decor)){
     next.decor={...world.decor,furniture:{...world.decor.furniture}};
     if(typeof patch.decor.theme==='string')next.decor.theme=patch.decor.theme;

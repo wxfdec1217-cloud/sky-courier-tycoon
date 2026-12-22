@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 const tau=Math.PI*2;
 const {smoothstep}=THREE.MathUtils;
-const gold='#ffbd54',cream='#fff0cb',berry='#ae3f58',wood='#7b3f37',teal='#21656b',navy='#353259';
+const gold='#ffbd54',cream='#fff0cb',berry='#ae3f58',navy='#353259';
 
 function group(parent,x=0,y=0,z=0){
   const node=new THREE.Group();
@@ -39,71 +39,6 @@ function workshop(){
   const spark=(p,x,y,z,r)=>mesh(p,gem,0xfff7bf,x,y,z,r,r*1.8,r);
   const badge=(p,x,y,z,r)=>mesh(p,starGeo,0xfff6bc,x,y,z,r,r);
   return {mesh,rod,box,ball,spark,badge,cylinder,cone};
-}
-
-function merchant(node,r,{mesh,rod,ball,box,badge,cylinder}){
-  const ship=group(node,r+2.25,0,.7),mint='#33a599';
-  const wrap=group(ship,0,4.6,0);
-  ball(wrap,berry,0,0,0,2.42,2.71,2.42);
-  for(let i=0;i<12;i++){
-    const a=i*tau/12;
-    ball(wrap,i%2?cream:'#da5360',1.25*Math.sin(a),.08,1.25*Math.cos(a),.88,2.72,1.36).rotation.y=a;
-  }
-  mesh(wrap,cylinder,gold,0,2.72,0,.43,.16,.43);
-  mesh(wrap,cylinder,mint,0,-2.42,0,1,.55,1);
-  mesh(wrap,cylinder,gold,0,-2.64,0,1.055,.16,1.055);
-  for(const s of [-1,1])for(const v of [-1,1]){
-    rod(ship,wood,s*1.31,.01,v*.77,s*.64,2,v*.58,.035);
-    ball(ship,gold,s*1.34,.01,v*.77,.12);
-  }
-  box(ship,wood,0,-.52,0,2.79,1.08,1.51);
-  for(let i=-4;i<=4;i++)box(ship,i%2?'#bc7042':'#e29651',i*.3,-.53,-.78,.27,.95,.06);
-  box(ship,mint,0,-.52,-.85,1.15,1.04,.08);
-  badge(ship,0,-.5,-.915,.4);
-  for(const y of [-1,0])box(ship,gold,0,y,0,2.89,.12,1.74);
-  ball(ship,teal,0,.16,0,.46,.42,.43);
-  ball(ship,'#ffd4ab',0,.78,0,.5,.49,.49);
-  ball(ship,mint,0,1.12,.02,.57,.25,.58);
-  ball(ship,gold,0,1.04,-.32,.52,.055,.36);
-  for(const s of [-1,1])ball(ship,navy,.2*s,.78,-.45,.045,.082,.05);
-  const hand=group(ship,-.37,.24,0);
-  ball(hand,teal,-.14,.15,0,.16,.25,.16).rotation.z=.54;
-  ball(hand,cream,-.26,.37,0,.15);
-  return t=>{
-    ship.position.y=.18*Math.sin(t*1.8);
-    ship.rotation.z=.033*Math.sin(t*1.4);
-    hand.rotation.z=.43*Math.sin(t*5);
-    wrap.rotation.y=t*.075;
-  };
-}
-
-function islet(node,r,{mesh,ball,box,rod,badge,cone}){
-  const isle=group(node,0,-1.43,0),size=r+3;
-  mesh(isle,new THREE.CylinderGeometry(1,.63,1,11),'#967784',0,-1.35,0,size,2.4,size*.7);
-  mesh(isle,cone,'#635577',0,-3.39,0,size*.64,2.2,size*.43).rotation.x=Math.PI;
-  ball(isle,'#70b273',0,-.33,0,size,.55,size*.72);
-  const rock=new THREE.DodecahedronGeometry(1);
-  for(let i=0;i<12;i++){
-    const a=tau*i/12;
-    mesh(isle,rock,i%2?'#967c90':'#ae8c86',Math.sin(a)*size*.88,-1.11,Math.cos(a)*size*.62,1,1.23,1);
-    ball(isle,i%2?'#94c369':'#5b9b66',Math.sin(a)*size*.87,-.19,Math.cos(a)*size*.61,1,.62,1);
-  }
-  const tree=group(isle,-r-1.2,.05,.2);
-  rod(tree,wood,0,0,0,.24,3.72,0,.23);
-  for(let i=0;i<6;i++){
-    const x=Math.sin(i*2.4)*1.38,y=2.5+i*.36,z=Math.cos(i*2.4);
-    rod(tree,wood,0,1.8,0,x,y,z,.12);
-    ball(tree,i%2?'#ed9682':'#ffb883',x,y,z,1.38,1.27,1.33);
-    ball(tree,gold,x,y-.94,z-.77,.16);
-  }
-  const chest=group(isle,r+1.04,1,.05);
-  chest.rotation.y=.42;
-  box(chest,wood,0,-.25,0,2.06,1.11,1.23);
-  ball(chest,berry,0,.31,0,1.18,.66,.77);
-  for(const x of [-.83,.83])box(chest,gold,x,.04,0,.17,1.68,1.37);
-  box(chest,gold,0,.14,0,2.15,.21,1.43);
-  badge(chest,0,.15,-.75,.41);
-  return t=>{isle.position.y=-1.53+.09*Math.sin(t);};
 }
 
 function whale(node,r,{ball,rod,spark}){
@@ -241,10 +176,9 @@ function meteor(node,r,{spark,rod,badge}){
   };
 }
 
-const models={merchant,islet,whale,rainbow,coins,birds,parcel,vortex,meteor};
+const models={whale,rainbow,coins,birds,parcel,vortex,meteor};
 
-// Batch the ornaments on each moving part separately, so a rotating balloon
-// and the merchant waving below it can still be posed independently.
+// Keep moving parts independent when batching their ornaments.
 function batchDetails(node){
   const batches=new Map();
   for(const part of node.children){
@@ -295,10 +229,10 @@ export function createEncounters(parent,g,heading){
       const d=Math.hypot(g.x-item.x,g.y-item.y,g.z-item.z);
       const ahead=(item.x-g.x)*Math.sin(g.yaw)+(item.z-g.z)*Math.cos(g.yaw);
       // Remove scenery between the rider and the chase camera after passing.
-      root.visible=d<150&&ahead>-.8&&!(item.taken&&pickup);
+      root.visible=d<55&&ahead>-.8&&!(item.taken&&pickup);
       if(!root.visible)continue;
       const t=g.elapsed+item.phase;
-      root.scale.setScalar((1-smoothstep(d,105,150))*smoothstep(ahead,-.8,.9));
+      root.scale.setScalar((1-smoothstep(d,41,55))*smoothstep(ahead,-.8,.9));
       mark.visible=!item.taken;
       mark.rotation.z=t*.46;
       mark.scale.setScalar(radius*(.98+.02*Math.sin(t*3)));

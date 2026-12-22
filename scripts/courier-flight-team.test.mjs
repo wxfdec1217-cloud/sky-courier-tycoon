@@ -110,6 +110,7 @@ test('Air physics uses the draft and consumes the formation shield on just one s
   Object.assign(a.ride,flight);
   Object.assign(b.ride,structuredClone(flight));
   const g=a.ride,lead=b.ride;
+  lead.progress+=9;
   lead.x+=9*Math.sin(lead.yaw);
   lead.z+=9*Math.cos(lead.yaw);
   for(let t=0;t<=1800;t+=50){

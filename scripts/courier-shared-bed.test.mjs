@@ -10,7 +10,7 @@ after(()=>server.close());
 const {createCourierRoom}=await server.ssrLoadModule('/src/game/courierRoom.js');
 const {traveller}=await server.ssrLoadModule('/src/game/bellTravellers.js');
 const {makeIslandRoom}=await server.ssrLoadModule('/src/game/skyIslandShelter.js');
-const {poseSleepingCourier,COURIER_SLEEP_PITCH}=await server.ssrLoadModule('/src/game/courierPeers.js');
+const {poseSleepingCourier,wakeSleepingCourier,COURIER_SLEEP_PITCH}=await server.ssrLoadModule('/src/game/courierPeers.js');
 
 function sleepingAvatar(position){
   const actor=traveller(false,{style:1,hat:0});
@@ -22,6 +22,19 @@ function sleepingAvatar(position){
   actor.updateMatrixWorld(true);
   return new THREE.Box3().setFromObject(actor,true);
 }
+
+test('a sleeping courier takes off the mailbag and puts it on again when waking up',()=>{
+  const actor=traveller(false,{style:1,hat:0});
+  const bag=actor.userData.satchel;
+  assert.ok(bag?.visible);
+  for(let i=0;i<2;i++){
+    poseSleepingCourier(actor,i);
+    assert.equal(bag.visible,false);
+    wakeSleepingCourier(actor);
+    assert.equal(bag.visible,true);
+    assert.deepEqual(bag.scale.toArray(),[1,1,1]);
+  }
+});
 
 test('the two actual courier avatars fit side by side on the enlarged mattress',()=>{
   const room=createCourierRoom(),bed=room.scene.getObjectByName('Courier double bed');

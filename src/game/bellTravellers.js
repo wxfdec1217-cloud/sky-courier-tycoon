@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {makeCharacter, material} from '../models.js';
+import {dressCourier} from './courierUniform.js';
+import {styleHair} from './courierPortrait.js';
 import {courierCostumes} from './courierCostumes.js';
 
 // The same articulated rig carries the islander's travel clothes, the cast's
@@ -38,17 +40,12 @@ export function traveller(companion=false,look={}) {
 const brass='#ebb861',pearl='#fff1ca',leather='#613843',iron='#273044';
 const surface=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.73});
 const warmLight=new THREE.Color('#ffe2b2'), blushColor=new THREE.Color('#e98c7d');
-const hairLight=new THREE.Color('#eac09b'), irisLight=new THREE.Color('#ffdda0');
+const irisLight=new THREE.Color('#ffdda0');
 function skinShade(color,x,y,z){
   color.multiplyScalar(.95+.05*Math.max(0,y+.2));
   color.lerp(warmLight,.045*Math.max(0,y+.2));
   const cheek=Math.exp(-((Math.abs(x)-.54)**2/.034+(y+.22)**2/.036));
   color.lerp(blushColor,cheek*Math.max(0,z)*.31);
-}
-function hairShade(color,x,y,z){
-  const sheen=Math.exp(-((x+.25)**2/.17+(y-.28)**2/.42));
-  color.multiplyScalar(.92+.08*Math.max(0,y));
-  color.lerp(hairLight,sheen*.12*Math.min(1,.65+Math.abs(z)));
 }
 function irisShade(color,x,y,z){
   color.multiplyScalar(.86+.14*(1-y)*.5);
@@ -71,7 +68,7 @@ function batch(root){
     const colors=new Float32Array(positions.count*3), color=new THREE.Color();
     for(let i=0;i<positions.count;i++){
       color.copy(mesh.material.color);
-      mesh.userData.tint?.(color,positions.getX(i),positions.getY(i),positions.getZ(i));
+      mesh.userData.tint?.(color,positions.getX(i),positions.getY(i),positions.getZ(i),i);
       color.toArray(colors,3*i);
     }
     geo.applyMatrix4(mesh.matrix);
@@ -93,8 +90,8 @@ function tailor(look,role) {
   const costume=role==='hero'&&Object.hasOwn(courierCostumes,look.costume)?courierCostumes[look.costume]:null;
   const coat=costume?.coat??look.coat??'#892942';
   const tucked=costume?.hooded;
+  actor.userData.sleepPadding=tucked?.112:0;
   const shade=new THREE.Color(coat).multiplyScalar(.36).getHex();
-  const locks=new THREE.Color(hair).lerp(new THREE.Color('#efaf83'),.058).getHex();
   const jade=role==='lin'?'#eeb34e':role==='mayor'?'#dc4935':'#46ccc2';
   const guard=role==='warden', noble=role==='mayor', apron=role==='shop', elder=role==='principal', sea=role==='captain', librarian=role==='librarian';
   const resident=role.startsWith('resident');
@@ -107,11 +104,6 @@ function tailor(look,role) {
     const n=Math.max(w,h,d)>.17?16:10;
     const mesh=add(root,new THREE.SphereGeometry(1,n,n===16?11:7),color,x,y,z);
     mesh.scale.set(w,h,d);mesh.rotation.z=tilt;
-    return mesh;
-  }
-  function hairOval(...args){
-    const mesh=oval(...args);
-    mesh.userData.tint=hairShade;
     return mesh;
   }
   function block(root,color,x,y,z,w,h,d,tilt=0){
@@ -149,7 +141,10 @@ function tailor(look,role) {
   for(const mesh of body.children.filter(child=>child.isMesh && child!==head)){
     mesh.removeFromParent();mesh.geometry.dispose();
   }
-  if(!costume){
+  if(!costume&&role==='hero'){
+    actor.userData.satchel=dressCourier({body,coat,shade,brass,pearl,leather,jade},{add,oval,cord,clothShade});
+    batch(actor.userData.satchel);
+  }else if(!costume){
     turned(body,shade,[[.01,.21],[.327,.21],[.33,.255],[.205,.61],[.19,.82],[.01,.84]],.87,.035);
     turned(body,coat,[[.34,.255],[.345,.29],[.31,.36],[.219,.57],[.235,.78],[.08,.835]],.89,.038).userData.tint=clothShade;
     turned(body,brass,[[.343,.26],[.343,.277]],.9,.038);
@@ -188,7 +183,12 @@ function tailor(look,role) {
   const skull=new THREE.Group();
   body.add(skull);
   skull.add(head,mouth.parent);
-  skull.scale.x=face===1?.883:face===2?.981:1;
+  // Keep the saved face preset's original proportions. Shrink everything
+  // together about the centre of the head, including eyes, hair and hats.
+  const headScale=.94;
+  skull.scale.set(headScale*(face===1?.883:face===2?.981:1),headScale,headScale);
+  skull.position.y=(1-headScale)*1.15;
+  oval(body,skin,0,.816,0,.115,.088,.121);
   head.material=material(skin);
   head.geometry.dispose();
   head.geometry=new THREE.SphereGeometry(1,32,24);
@@ -214,7 +214,6 @@ function tailor(look,role) {
   }
   if(guard)mouth.visible=false;
   for(const side of [-1,1]){
-    hairOval(skull,locks,side*.36,style===2?1.24:1.15,-.005,.102,style===2?.243:.326,.237,side*.07);
     oval(skull,skin,side*.392,1.09,.117,.056,.084,.06);
     if(!guard){
       oval(skull,new THREE.Color(skin).lerp(blushColor,.4).getHex(),side*.406,1.09,.16,.031,.048,.027);
@@ -222,8 +221,6 @@ function tailor(look,role) {
     }
     const rise=noble||eyeShape===2?.041:0;
     cord(skull,hair,[[side*.084,1.265,.36],[side*.159,1.289,.343],[side*.23,1.27+rise,.30]],.012);
-    hairOval(skull,locks,side*.353,1.23,.21,.058,style===2?.122:.202,.066,side*.11);
-    hairOval(skull,hair,side*.39,1.127,.155,.047,style===2?.098:.181,.053,side*.09);
   }
   // Independent blink pivots keep the chosen eye profile during walking.
   eyes.forEach((iris,i)=>{
@@ -253,28 +250,7 @@ function tailor(look,role) {
     batch(pivot);
     eyes[i]=pivot;
   });
-  hairOval(skull,hair,0,1.31,-.081,.46,.338,.398);
-  hairOval(skull,hair,0,style===2||tucked?1.2:1.1,-.269,.395,style===2||tucked?.27:.366,.23);
-  if(!tucked)for(let i=-4;i<=4;i++){
-    const x=i*.086;
-    const short=style===2;
-    hairOval(skull,i%2?locks:hair,x,short?1.24:1.117-.012*Math.cos(i*3),-.449+x*x*1.2,.092,(short?.205:.345)-Math.abs(x)*.17,.072,x*.47);
-  }
-  for(let i=-2;i<=2;i++){
-    const x=i*.113;
-    const sweep=style===0?-.48+.09*i:style===2?.66:-.32*i;
-    hairOval(skull,i%2?locks:hair,x,1.436+.028*Math.cos(i),.296-x*x*.98,.111,.18,.091,sweep);
-    hairOval(skull,locks,x+.021,1.437+.028*Math.cos(i),.363-x*x*.98,.042,.136,.025,sweep);
-  }
-  if(style===1)for(const sign of [-1,1]){
-    for(let i=0;i<8;i++){
-      const underRim=tucked?Math.max(0,Math.min(1,(i-2)/5)):1;
-      hairOval(skull,i%2?locks:hair,sign*(.395+.028*Math.sin(i*.8)+.023*(i%2)),1.139-.073*i,.043+i*.019,
-        .092-i*.004,.13-i*.006,.092,(i%2?-.52:.52)*sign).position.x*=.8+.2*underRim;
-    }
-    oval(skull,coat,sign*.398,.68,.191,.085,.035,.095);
-    oval(skull,brass,sign*.398,.68,.28,.023,.026,.018);
-  }
+  styleHair(skull,{style,hair,hat,costume,tucked,coat,brass,guard},{add,oval});
   if(elder||librarian){
     for(const sign of [-1,1]){
       add(skull,new THREE.TorusGeometry(.113,.011,6,24),brass,sign*.153,1.144,.411);
@@ -301,18 +277,30 @@ function tailor(look,role) {
   // Distinct silhouettes stay readable at the other end of the square.
   switch(costume?null:hat){
     case 0:
-      headwear.rotation.z=role==='lin'?.12:-.12;
+      headwear.rotation.z=role==='lin'?.09:-.09;
       turned(headwear,shade,[[.42,-.045],[.487,-.014],[.473,.02],[.4,.066]],.92);
       turned(headwear,brass,[[.488,-.019],[.488,-.004]],.92);
       turned(headwear,coat,[[.44,.003],[.504,.057],[.497,.103],[.407,.186],[.207,.224],[.002,.232]],.93,.014).userData.tint=clothShade;
       turned(headwear,brass,[[.503,.067],[.502,.078]],.93,.014);
-      oval(headwear,shade,0,.006,.408,.192,.024,.105);
-      oval(headwear,brass,0,.064,.465,.064,.047,.025);
-      block(headwear,pearl,0,.065,.49,.083,.047,.014);
+      oval(headwear,shade,0,-.006,.395,.232,.028,.128);
+      oval(headwear,brass,0,.064,.465,.073,.057,.025);
+      block(headwear,pearl,0,.065,.49,.096,.06,.014);
       cord(headwear,shade,[[-.041,.086,.501],[0,.059,.503],[.041,.086,.501]],.004);
       oval(headwear,brass,0,.231,0,.041,.023,.041);
-      for(let i=0;i<2;i++)oval(headwear,i?brass:pearl,.381+i*.067,.162,.114,.052,.176-i*.035,.021,-.56-i*.24);
-      jewel(headwear,.339,.056,.3);
+      for(const s of [-1,1]){
+        cord(headwear,shade,[[0,.231,-.024],[s*.177,.198,-.215],[s*.253,.145,-.344],[s*.284,.087,-.384]],.003);
+        for(let i=0;i<3;i++)oval(headwear,pearl,s*(.047+i*.019),.045+.018*i,-.466,.034-.004*i,.008,.007,s*.34);
+      }
+      oval(headwear,brass,0,.069,-.477,.019,.028,.008);
+      for(let i=0;i<3;i++){
+        const x=.407+.034*i,y=.212-.056*i,z=.336-.017*i;
+        oval(headwear,i===2?brass:pearl,x,y,z,.043,.17-i*.019,.019,-.44-.415*i);
+        cord(headwear,brass,[[.338,.082,.356],[x,y,z+.018],[x+.04,y+.049-i*.016,z+.014]],.0036);
+      }
+      jewel(headwear,.339,.064,.357);
+      for(const s of [-1,1]){
+        for(let i=0;i<3;i++)oval(headwear,pearl,s*(.095+i*.025),.065+i*.005,.458-i*.009,.023,.007,.007,s*.51);
+      }
       break;
     case 1: {
       headwear.rotation.z=.06;
@@ -397,12 +385,18 @@ function tailor(look,role) {
   }
   for(const [index,arm] of arms.entries()){
     const sign=index?1:-1;
+    if(!costume){
+      arm.children[0].scale.set(.128,.188,.134);
+      arm.children[0].position.set(.088*sign,-.118,.007);
+      arm.children[0].rotation.z=sign*.33;
+      arm.children[1].position.set(.151*sign,-.29,.026);
+    }
     arm.children[0].material=material(coat);
     arm.children[0].userData.tint=(color,x,y,z)=>color.multiplyScalar(.89+.11*Math.max(0,y));
     arm.children[1].material=material(guard?iron:noble?pearl:skin);
     if(!costume){
-      oval(arm,brass,.151*sign,-.221,.017,.129,.032,.135,sign*.23);
-      oval(arm,pearl,.155*sign,-.245,.018,.112,.034,.12,sign*.23);
+      oval(arm,brass,.126*sign,-.221,.017,.121,.032,.132,sign*.36);
+      oval(arm,pearl,.135*sign,-.245,.018,.11,.03,.118,sign*.36);
     }
     if(noble&&index){
       // A double stag finial echoes the stamp on the concealed ledger.
@@ -422,6 +416,13 @@ function tailor(look,role) {
     batch(arm);
   }
   for(const {shin,thigh} of legs){
+    if(!costume){
+      const boot=shin.children.find(part=>part.geometry?.type==='SphereGeometry');
+      boot.scale.set(.103,.071,.143);
+      boot.position.set(0,-.149,.031);
+      const sole=turned(shin,'#42272e',[[0,-.221],[.088,-.221],[.098,-.208],[.099,-.19],[.092,-.18]],1.36);
+      sole.position.z=.032;
+    }
     turned(shin,leather,[[.086,-.149],[.087,-.026],[.093,-.014],[.092,.009]]);
     turned(shin,brass,[[.094,-.027],[.094,-.009]]);
     oval(shin,brass,0,-.052,.091,.034,.023,.012);

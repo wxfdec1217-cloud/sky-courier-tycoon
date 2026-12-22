@@ -6,6 +6,8 @@ import {addReliquary} from './mysteryGardens.js';
 import {cliffWorkshop} from './mysteryHorizon.js';
 import {createMysteryRoom} from './mysteryRooms.js';
 import {addCourierGarden} from './courierGarden.js';
+import {plazaCalendar} from './courierCelebrations.js';
+import {finishDistrict,texturePlaza} from './courierSurfaces.js';
 import {makeTiantianStall} from './courierShop.js';
 import {createCourierRide} from './courierRide.js';
 import {plazaActor} from './bellTravellers.js';
@@ -164,7 +166,7 @@ function district(name,rx,rz,seed){
   }
   function finish(spawn,coverage){
     p.finish();
-    for(const mesh of root.children)if(mesh.isInstancedMesh&&mesh.receiveShadow)mesh.castShadow=true;
+    finishDistrict(root);
     const garden=addCourierGarden(root,{
       height:()=>-.042,bounds:[-rx*1.02,rx*1.02,-rz*1.02,rz*1.02],
       coverage:(x,z)=>(x/rx)**2+(z/rz)**2<1.036&&coverage(x,z)?1:0,
@@ -356,6 +358,7 @@ function academy(){
 
 function plaza(){
   const root=new THREE.Group(),hall=makeCentralIsland(root);
+  texturePlaza(hall.pavement);
   hall.site.visible=true;
   hall.setNight(false);
   // Shopkeepers and the school principal are at work on their own islands.
@@ -367,9 +370,11 @@ function plaza(){
     }
   }
   const points=[{x:8,z:67.7,type:'plaza',label:'喷泉广场',radius:2.6}];
-  return {root,spawn:{x:hall.crossing.x,z:hall.crossing.z},yaw:0,points,
+  const place={root,spawn:{x:hall.crossing.x,z:hall.crossing.z},yaw:0,points,
     canWalk:hall.canWalk,height:hall.height,nearbySeat:hall.nearbySeat,
-    tick(time,player){hall.update(time,player);}};
+    tick(time,player){hall.update(time,player);place.calendar.update(time,player);}};
+  place.calendar=plazaCalendar(place,hall.setNight);
+  return place;
 }
 
 export function createCourierPlace(id){

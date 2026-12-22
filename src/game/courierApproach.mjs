@@ -53,23 +53,17 @@ export function flightSpace(scene,loadSite,launch){
   }
   function update(g,position){
     position.set(g.x,g.y,g.z).applyMatrix4(skyMap.matrixWorld);
-    // Preserve the entry side on a straight flight, even if the rider dives
-    // below the pad. Give a rider circling in from the back clearance over roofs.
-    const front=Math.cos(bearing(g,target)+angle-pad.yaw);
-    const lift=1-smoothstep(front,.49,.94);
-    const clearance=(1-smoothstep(g.left,18,45))*(3.8+lift*10);
+    const clearance=(1-smoothstep(g.left,18,45))*3.8;
     position.y=lerp(position.y,Math.max(position.y,pad.point.y+clearance),1-smoothstep(g.left,25,48));
-    // Free flight can pass close to a different island. Use its cached real
-    // geometry too. Hold its pose if the player changes course mid-flight.
-    for(const site of Object.values(atlas)){
-      if(site===target)continue;
-      const d=airDistance(site,g);
-      const pivot=nearby.get(site.id);
-      if(d>89){
-        if(pivot){pivot.removeFromParent();loadSite(site.id).root.removeFromParent();nearby.delete(site.id);}
-        continue;
-      }
-      if(pivot||d>80)continue;
+    // An unrelated island along the straight corridor could intersect the
+    // rider. The only solid islands on this leg are its two actual endpoints.
+    const site=launch.origin, pivot=nearby.get(site.id);
+    const d=airDistance(site,g);
+    if(d>89&&pivot){
+      pivot.removeFromParent();
+      loadSite(site.id).root.removeFromParent();
+      nearby.delete(site.id);
+    }else if(!pivot&&d<=80&&site!==target){
       const {base,dock,yaw}=pose(site);
       const anchor=new THREE.Group();
       anchor.rotation.y=yaw;

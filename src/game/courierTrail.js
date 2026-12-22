@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {bearing,airDistance} from '../story/skyRoutes.mjs';
+import {bearing,airDistance,LANE_HALF_WIDTH,HEIGHT_LIMIT} from '../story/skyRoutes.mjs';
 import {createEncounters} from './courierEncounters.js';
 import {createWeatherBanks} from './courierClouds.js';
 
@@ -46,6 +46,47 @@ export function makeArchipelago(cloudLayer){
   }};
 }
 
+// Two dotted ribbons of light along the lower bounds of the flight lane.
+// Every kite and its tapered wake share one draw call.
+function laneLights(root,g,heading){
+  const spacing=7,span=56;
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute([
+    0,.20,0, -.24,0,-.74, 0,-.14,-1.2,
+    0,.20,0,  .24,0,-.74, 0,-.14,-1.2,
+    -.065,-.14,-1.24, .065,-.14,-1.24, 0,-.14,-6.49,
+  ],3));
+  const pearl=[1,.97,.75],turquoise=[.07,.58,.68],mist=[.76,1,.97];
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute([
+    ...pearl,...mist,...turquoise,...pearl,...turquoise,...turquoise,
+    ...turquoise,...turquoise,...mist,
+  ],3));
+  const material=new THREE.MeshBasicMaterial({
+    vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:.85,depthWrite:false,
+  });
+  const lights=new THREE.InstancedMesh(geometry,material,2*(span/spacing+1));
+  lights.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  lights.frustumCulled=false;
+  lights.position.set(g.origin.x,g.origin.y+3-HEIGHT_LIMIT-.6,g.origin.z);
+  lights.rotation.y=heading;
+  root.add(lights);
+  const matrix=new THREE.Matrix4(),grade=(g.target.y-g.origin.y)/g.distance;
+  return ()=>{
+    let n=0;
+    const end=Math.min(g.distance-26,g.progress+span);
+    for(let d=Math.ceil(g.progress/spacing)*spacing;d<end;d+=spacing){
+      const ahead=d-g.progress;
+      const scale=THREE.MathUtils.smoothstep(ahead,0,5)*(1-THREE.MathUtils.smoothstep(ahead,38,span));
+      for(const x of [-LANE_HALF_WIDTH,LANE_HALF_WIDTH]){
+        matrix.makeScale(scale,scale,scale).setPosition(x,grade*d,d);
+        lights.setMatrixAt(n++,matrix);
+      }
+    }
+    lights.count=n;
+    lights.instanceMatrix.needsUpdate=true;
+  };
+}
+
 export function buildAirspace(g){
   const root=new THREE.Group();
   const gold=solid('#ffb530'),ivory=glow('#ffef94'),aqua=glow('#96fff4');
@@ -54,6 +95,7 @@ export function buildAirspace(g){
   const halo=new THREE.TorusGeometry(2.35,.118,10,56),fine=new THREE.TorusGeometry(2.61,.027,6,48);
   const gem=new THREE.OctahedronGeometry(.24);
   const heading=bearing(g.origin,g.target);
+  const updateLane=laneLights(root,g,heading);
   const rings=g.rings.map(item=>{
     const mesh=new THREE.Group();
     root.add(mesh);
@@ -75,8 +117,12 @@ export function buildAirspace(g){
     beacon.visible=diamond.visible=beaconFade>0;
     diamond.scale.set(1.7,2.4,1.7).multiplyScalar(beaconFade);
     beacon.material.opacity=beaconFade*(.29+.09*Math.sin(g.elapsed*3));
+    updateLane();
     for(const {item,mesh} of rings){
-      mesh.visible=!item.taken&&(item.x-g.x)*Math.sin(g.yaw)+(item.z-g.z)*Math.cos(g.yaw)>-1;
+      const ahead=item.d-g.progress;
+      mesh.visible=!item.taken&&ahead>-1&&ahead<65;
+      if(!mesh.visible)continue;
+      mesh.scale.setScalar(1-THREE.MathUtils.smoothstep(ahead,49,65));
       mesh.rotation.z=g.elapsed*.64;
     }
     updateClouds();
